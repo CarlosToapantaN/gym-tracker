@@ -139,7 +139,7 @@ test('every script is available offline', async () => {
 test('rest timer is off by default, also for data saved by the first version', () => {
   assert.equal(L.defaultState().settings.timer, 0);
   const old = L.defaultState(); old.settings = { unit: 'kg', rest: 120, updatedAt: 5 };
-  assert.deepEqual(L.clean(old).settings, { unit: 'kg', timer: 0, days: [1, 3, 5], updatedAt: 5 });
+  assert.deepEqual(L.clean(old).settings, { unit: 'kg', timer: 0, days: [1, 3, 5], maxHR: null, speed: 'mph', updatedAt: 5 });
 });
 
 test('training days switch at once', () => {
@@ -157,4 +157,45 @@ test('training days switch at once', () => {
 test('bad training days fall back to the default', () => {
   const s = L.defaultState(); s.settings.days = [9];
   assert.deepEqual(L.clean(s).settings.days, [1, 3, 5]);
+});
+
+const run = (id, t, act, u, rounds) => ({ id, dayId: L.CARDIO, dayName: L.CARDIO_NAME, startedAt: t, finishedAt: t + 45 * 60000, updatedAt: t, entries: [],
+  cardio: { act, u, rounds: rounds.map(([v, hr, g = null]) => ({ v, g, hr, done: v != null })) } });
+test('4x4 is on Sunday with Mon/Wed/Fri and on Monday with Tue/Thu/Sat', () => {
+  const at = (d, h = 9) => new Date(2027, 0, d, h).getTime(); // Jan 3 2027 is a Sunday
+  const s = L.defaultState(), next = d => { const n = L.nextTraining(s, at(d)); return [n.cardio, n.inDays]; };
+  assert.deepEqual([next(3), next(4), next(9)], [[true, 0], [false, 0], [true, 1]]);
+  s.settings.days = [2, 4, 6];
+  assert.deepEqual([next(3), next(4), next(5)], [[true, 1], [true, 0], [false, 0]]);
+  s.sessions.a = sess('a', at(4), 'x', [[1, 8]]); assert.deepEqual(next(4), [true, 0]);   // lifting does not tick off the 4x4
+  s.sessions.b = run('b', at(4), 'bike', 'W', [[200, 170]]); assert.deepEqual(next(4), [false, 1]);
+});
+test('4x4 never disturbs the lifting order, records or volume', () => {
+  const s = withS(sess('a', 1, 'chest-press', [[100, 8]], 'upper-1'), run('b', 2, 'bike', 'W', [[200, 170]]));
+  assert.equal(L.nextDay(s).id, 'lower'); assert.deepEqual(L.sessionPRs(s, 'b'), []); assert.equal(L.sessionStats(s.sessions.b, 'lb').volume, 0);
+});
+test('4x4 history: averages, units, activities apart', () => {
+  const s = withS(run('a', 1, 'treadmill', 'mph', [[8, 170, 1], [8, 174, 1], [8.5, null, 1], [null, null]]), run('b', 2, 'bike', 'W', [[200, 170]]), run('c', 3, 'treadmill', 'km/h', [[16.09344, 180, 0]]));
+  const [a, c] = L.cardioHistory(s, 'treadmill');
+  assert.deepEqual([a.n, a.v, a.hr, a.g], [3, 8.17, 172, 1]); assert.equal(c.v, 10);
+  assert.deepEqual(L.cardioActs(s), ['treadmill', 'bike']);
+  s.settings.speed = 'km/h'; assert.equal(L.cardioHistory(s, 'treadmill')[1].v, 16.09); assert.equal(L.cardioHistory(s, 'bike')[0].u, 'W');
+});
+test('new 4x4 prefills effort but never heart rate', () => {
+  const n = L.startCardio(withS(run('a', 1, 'treadmill', 'mph', [[8, 170, 1], [8.5, 174, 2]])), 5);
+  assert.deepEqual(n.cardio.rounds.map(r => [r.v, r.g, r.hr, r.done]), [[8, 1, null, false], [8.5, 2, null, false], [8.5, 2, null, false], [8.5, 2, null, false]]);
+  assert.equal(L.startCardio(L.defaultState()).cardio.rounds.length, 4);
+});
+test('4x4 zone and advice', () => {
+  assert.equal(L.zoneText(190, 0.85, 0.95), '162–181 bpm'); assert.match(L.zoneText(null, 0.85, 0.95), /^85–95%/);
+  const tip = hr => L.cardioTip({ hr, n: 4 }, 190);
+  assert.match(tip(150), /harder/); assert.match(tip(185), /Ease/); assert.match(tip(175), /every interval/); assert.equal(L.cardioTip({ hr: 170, n: 4 }, null), '');
+});
+test('4x4 survives storage, backup, sync and CSV; junk is dropped', async () => {
+  const s = withS(run('a', new Date(2026, 11, 27).getTime(), 'treadmill', 'mph', [[8.5, 172, 1], [null, null, 0]]));
+  assert.deepEqual(L.clean(JSON.parse(JSON.stringify(s))), s);
+  const g = fakeGitHub(); await syncOnce(() => s, cfg, g.fetch);
+  assert.deepEqual((await syncOnce(L.defaultState, cfg, g.fetch)).sessions.a, s.sessions.a);
+  assert.match(L.toCSV(s), /2026-12-27,"Norwegian 4x4","Treadmill",1,,,,8.5,mph,1,172\r\n$/);
+  s.sessions.a.cardio.act = 'constructor'; delete s.sessions.a.entries; assert.equal(L.clean(s).sessions.a, undefined);
 });

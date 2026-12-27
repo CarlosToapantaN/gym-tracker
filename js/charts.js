@@ -34,7 +34,7 @@ export function chart(opts) {
     const svg = h('svg', { width: W, height: H, 'aria-hidden': 'true' });
     for (const t of yt) svg.append(
       h('line', { x1: M.l, x2: W - M.r, y1: y(t), y2: y(t), class: t === y0 ? 'axis' : 'grid' }),
-      h('text', { x: M.l - 8, y: y(t) + 4, 'text-anchor': 'end' }, t >= 10000 ? fmt(t / 1000) + 'K' : fmt(t)));
+      h('text', { x: M.l - 8, y: y(t) + 4, 'text-anchor': 'end' }, t >= 10000 ? fmt(t / 1000) + 'K' : (opts.tickFmt ?? fmt)(t)));
     // Date labels, dropping any that would collide.
     let lastX = -Infinity;
     const idx = [...new Set([0, 1, 2, 3].map(k => Math.round((k * (n - 1)) / 3)))];

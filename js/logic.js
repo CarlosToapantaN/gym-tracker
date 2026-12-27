@@ -22,7 +22,7 @@ export function defaultRoutine() {
   };
 }
 export const defaultState = () => ({
-  v: 1, settings: { unit: 'lb', timer: 0, days: [1, 3, 5], updatedAt: 0 },
+  v: 1, settings: { unit: 'lb', timer: 0, days: [1, 3, 5], maxHR: null, speed: 'mph', updatedAt: 0 },
   routine: defaultRoutine(), sessions: {}, active: null,
 });
 
@@ -151,19 +151,71 @@ export function startSession(state, day, now = Date.now()) {
   };
 }
 
+// ---------- Norwegian 4x4 ----------
+export const CARDIO = 'norwegian-4x4', CARDIO_NAME = 'Norwegian 4x4';
+export const ACTS = {
+  treadmill: { name: 'Treadmill', measure: 'Speed', units: ['mph', 'km/h'], step: 0.1, digits: 1, from: 6, incline: true },
+  run: { name: 'Outdoor run', measure: 'Distance', units: ['mi', 'km'], step: 0.01, digits: 2, from: 0.5 },
+  bike: { name: 'Bike', measure: 'Power', units: ['W'], step: 5, digits: 0, from: 150 },
+  rower: { name: 'Rower', measure: 'Power', units: ['W'], step: 5, digits: 0, from: 150 },
+  elliptical: { name: 'Elliptical', measure: 'Level', units: ['level'], step: 1, digits: 0, from: 8 },
+  stairs: { name: 'Stair climber', measure: 'Level', units: ['level'], step: 1, digits: 0, from: 8 },
+};
+const KM = 1.609344, round2 = n => Math.round(n * 100) / 100;
+export const actUnit = (act, settings) => ACTS[act].units[settings.speed === 'km/h' ? ACTS[act].units.length - 1 : 0];
+const toUnit = (v, from, to) => (v == null || from === to ? v : from === 'mph' || from === 'mi' ? v * KM : v / KM);
+export const effort = (v, u) => (v == null ? '–' : u === 'level' ? `Level ${round1(v)}` : `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${u}`);
+export function parseHR(s) { const n = parseNum(s); return Number.isInteger(n) && n >= 40 && n <= 240 ? n : null; }
+export const zoneText = (max, lo, hi) => (max ? `${Math.round(max * lo)}–${Math.round(max * hi)} bpm` : `${Math.round(lo * 100)}–${Math.round(hi * 100)}% of max heart rate`);
+
+export function cardioStats(s, settings) {
+  const c = s.cardio, u = actUnit(c.act, settings), avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const rounds = c.rounds.filter(r => r.done && r.v != null).map(r => ({ v: round2(toUnit(r.v, c.u, u)), g: r.g, hr: r.hr }));
+  const hr = avg(rounds.filter(r => r.hr).map(r => r.hr)), v = avg(rounds.map(r => r.v));
+  return { n: rounds.length, u, rounds, v: v == null ? null : round2(v), g: round1(avg(rounds.map(r => r.g ?? 0)) ?? 0), hr: hr && Math.round(hr) };
+}
+// Activities are never mixed: 8 mph on a treadmill says nothing about 200 W on a bike.
+export const cardioHistory = (state, act) => finished(state).filter(s => s.cardio?.act === act)
+  .map(s => ({ id: s.id, t: s.startedAt, act, ...cardioStats(s, state.settings) })).filter(x => x.n);
+export const cardioActs = state => [...new Set(finished(state).filter(s => s.cardio && cardioStats(s, state.settings).n).map(s => s.cardio.act).reverse())];
+export const lastCardio = state => { const [act] = cardioActs(state); return act ? cardioHistory(state, act).at(-1) : null; };
+export function cardioTip(last, max) {
+  if (!last?.hr || !max) return '';
+  const p = last.hr / max;
+  if (p < 0.85) return 'Your heart rate stayed below the zone last time. Push a little harder.';
+  if (p > 0.95) return 'Your heart rate went above the zone last time. Ease off slightly.';
+  return last.n >= 4 ? 'You finished every interval in the zone last time. Go slightly harder if it felt under control.' : 'Aim to complete all 4 intervals before going harder.';
+}
+export function newCardio(state, act) {
+  const last = cardioHistory(state, act).at(-1), { digits, incline } = ACTS[act];
+  return { act, u: actUnit(act, state.settings), rounds: [0, 1, 2, 3].map(i => {
+    const p = last && (last.rounds[i] ?? last.rounds.at(-1));
+    return { v: p ? +p.v.toFixed(digits) : null, g: incline ? p?.g ?? 0 : null, hr: null, done: false };
+  }) };
+}
+export const startCardio = (state, now = Date.now()) => ({
+  id: newId(), dayId: CARDIO, dayName: CARDIO_NAME, startedAt: now, finishedAt: null, updatedAt: now, entries: [],
+  cardio: newCardio(state, cardioActs(state)[0] ?? 'treadmill'),
+});
+
 // ---------- schedule ----------
 // Weekdays as in Date.getDay(): 0 = Sunday.
 export const dateKey = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
 export const isTrainingDay = (settings, t) => settings.days.includes(new Date(t).getDay());
+// The 4x4 goes on the rest day before the first lifting day: Sunday for Mon/Wed/Fri, Monday for Tue/Thu/Sat.
+export const cardioDay = settings => (settings.days.includes(1) ? 0 : 1);
+export const isCardioDay = (settings, t) => new Date(t).getDay() === cardioDay(settings);
 export function weekDays(t = Date.now()) {
   return Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart(t)); d.setDate(d.getDate() + i); return d.getTime(); });
 }
-// Next planned day, counting today unless a workout is already done today.
+// Next planned day, counting today unless that kind of workout is already done today.
 export function nextTraining(state, now = Date.now()) {
-  const trained = finished(state).some(s => dateKey(s.startedAt) === dateKey(now));
-  for (let i = trained ? 1 : 0; i < 15; i++) {
+  const today = finished(state).filter(s => dateKey(s.startedAt) === dateKey(now));
+  const lifted = today.some(s => !s.cardio), ran = today.some(s => s.cardio);
+  for (let i = 0; i < 15; i++) {
     const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
-    if (isTrainingDay(state.settings, d.getTime())) return { t: d.getTime(), inDays: i };
+    if (isTrainingDay(state.settings, d.getTime()) && (i || !lifted)) return { t: d.getTime(), inDays: i, cardio: false };
+    if (isCardioDay(state.settings, d.getTime()) && (i || !ran)) return { t: d.getTime(), inDays: i, cardio: true };
   }
   return null;
 }
@@ -212,13 +264,23 @@ const cleanDays = d => {
   const v = Array.isArray(d) ? [...new Set(d.filter(x => Number.isInteger(x) && x >= 0 && x <= 6))].sort() : [];
   return v.length ? v : null;
 };
+function cleanCardio(c) {
+  if (!Object.hasOwn(ACTS, c?.act ?? '') || !Array.isArray(c.rounds)) return null;
+  const within = (x, lo, hi) => (typeof x === 'number' && x >= lo && x <= hi ? x : null);
+  return { act: c.act, u: ACTS[c.act].units.includes(c.u) ? c.u : ACTS[c.act].units[0], rounds: c.rounds.slice(0, 20).map(r => {
+    const v = within(r?.v, 0.001, 5000);
+    return { v, g: within(r?.g, 0, 40), hr: int(r?.hr, 40, 240, null), done: !!r?.done && v != null };
+  }) };
+}
 function cleanSession(s, id) {
   if (s?.deleted) return { id, deleted: true, updatedAt: num(s.updatedAt) };
-  if (!Array.isArray(s?.entries) || !num(s.startedAt)) return null;
+  const cardio = cleanCardio(s?.cardio);
+  if (!(Array.isArray(s?.entries) || cardio) || !num(s.startedAt)) return null;
   return {
     id, dayId: str(s.dayId), dayName: str(s.dayName, 'Workout'), startedAt: s.startedAt,
     finishedAt: num(s.finishedAt, null), updatedAt: num(s.updatedAt),
-    entries: s.entries.filter(e => typeof e?.ex === 'string' && Array.isArray(e.sets)).map(e => ({
+    ...(cardio && { cardio }),
+    entries: (s.entries ?? []).filter(e => typeof e?.ex === 'string' && Array.isArray(e.sets)).map(e => ({
       ex: e.ex, target: cleanTarget(e.target),
       sets: e.sets.map(x => ({
         w: typeof x?.w === 'number' && x.w >= 0 ? num(x.w, null) : null,
@@ -241,7 +303,8 @@ export function clean(raw) {
   return {
     v: 1,
     settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0),
-      days: cleanDays(raw.settings?.days) ?? [1, 3, 5], updatedAt: num(raw.settings?.updatedAt) },
+      days: cleanDays(raw.settings?.days) ?? [1, 3, 5],
+      maxHR: int(raw.settings?.maxHR, 100, 230, null), speed: raw.settings?.speed === 'km/h' ? 'km/h' : 'mph', updatedAt: num(raw.settings?.updatedAt) },
     routine: {
       updatedAt: num(raw.routine.updatedAt), names,
       days: raw.routine.days.filter(d => typeof d?.id === 'string' && Array.isArray(d.exercises)).map(d => ({
@@ -256,12 +319,15 @@ export function clean(raw) {
 
 const q = v => `"${String(v).replace(/"/g, '""')}"`;
 export function toCSV(state) {
-  const rows = [['Date', 'Workout', 'Exercise', 'Set', 'Weight', 'Unit', 'Reps'].join(',')];
+  const rows = [['Date', 'Workout', 'Exercise', 'Set', 'Weight', 'Unit', 'Reps', 'Effort', 'Effort unit', 'Incline %', 'Peak heart rate'].join(',')];
   for (const s of finished(state)) {
     const d = new Date(s.startedAt);
     const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
     for (const e of s.entries) e.sets.forEach((x, i) => {
-      if (isLogged(x)) rows.push([date, q(s.dayName), q(state.routine.names[e.ex] ?? e.ex), i + 1, round1(x.w), x.u, x.r].join(','));
+      if (isLogged(x)) rows.push([date, q(s.dayName), q(state.routine.names[e.ex] ?? e.ex), i + 1, round1(x.w), x.u, x.r, '', '', '', ''].join(','));
+    });
+    s.cardio?.rounds.forEach((r, i) => {
+      if (r.done) rows.push([date, q(s.dayName), q(ACTS[s.cardio.act].name), i + 1, '', '', '', r.v, s.cardio.u, r.g ?? '', r.hr ?? ''].join(','));
     });
   }
   return rows.join('\r\n') + '\r\n';

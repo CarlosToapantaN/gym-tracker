@@ -1,6 +1,8 @@
 import * as L from './logic.js';
 import { h, icon } from './dom.js';
 import { store, nav, save, queueSync, toast, ask, unit, nameOf, date, plural, inUnit, setText } from './store.js';
+import { stepper } from './ui.js';
+import { cardioPlan, cardioWorkout } from './cardio.js';
 import { startRest, stopRest, primeSound } from './rest.js';
 
 let picked = null;          // day chosen instead of the suggested one
@@ -12,17 +14,15 @@ export function train() { return store.state.active ? workout(store.state.active
 // ---------- before the workout ----------
 function week() {
   const days = L.weekDays().map(t => new Date(t)), all = L.finished(store.state), { settings } = store.state;
-  const planned = d => L.isTrainingDay(settings, d), goal = days.filter(planned).length;
+  const planned = d => L.isTrainingDay(settings, d), cardio = d => L.isCardioDay(settings, d), goal = days.filter(d => planned(d) || cardio(d)).length;
   const on = d => all.some(s => L.dateKey(s.startedAt) === L.dateKey(d));
   const n = all.filter(s => s.startedAt >= days[0].getTime()).length;
   return h('section', { className: 'week' },
     h('p', {}, h('b', {}, `${n} of ${goal}`), goal === 1 ? ' workout this week' : ' workouts this week'),
-    h('div', { className: 'days' }, days.map(d => h('span', { title: on(d) ? 'Done' : planned(d) ? 'Training day' : 'Rest day', className: (on(d) ? 'on' : planned(d) ? 'planned' : '') + (d.toDateString() === new Date().toDateString() ? ' today' : '') },
-      h('small', {}, date(d, { weekday: 'narrow' })), h('i', {}, on(d) ? icon('check') : d.getDate())))));
+    h('div', { className: 'days' }, days.map(d => h('span', { title: on(d) ? 'Done' : planned(d) ? 'Training day' : cardio(d) ? '4x4 day' : 'Rest day', className: (on(d) ? 'on' : planned(d) || cardio(d) ? 'planned' : '') + (d.toDateString() === new Date().toDateString() ? ' today' : '') },
+      h('small', {}, date(d, { weekday: 'narrow' })), h('i', {}, on(d) ? icon('check') : d.getDate()), cardio(d) && h('em', {}, '4x4')))));
 }
-function when(state) {
-  const n = L.nextTraining(state);
-  if (!n) return 'Up next';
+function when(n) {
   return n.inDays === 0 ? 'Today' : `Up next, ${n.inDays === 1 ? 'tomorrow' : date(n.t, n.inDays < 7 ? { weekday: 'long' } : undefined)}`;
 }
 function safety() {
@@ -32,46 +32,39 @@ function safety() {
     h('span', {}, h('b', {}, sync ? 'Latest workouts not synced' : 'Protect your progress'),
       h('small', {}, sync ? meta.syncError : 'Workouts are only on this device. Set up sync to keep a copy.')), icon('next'));
 }
-function home() {
-  const { state } = store, days = state.routine.days, next = L.nextDay(state);
-  const day = days.find(d => d.id === picked) ?? next;
-  if (!day) return [h('h1', {}, 'Train'), h('p', {}, 'Your routine is empty.'), h('button', { className: 'primary', onclick: () => nav.go('settings/routine') }, 'Add a day')];
+const start = s => { store.state.active = s; at = setAt = picked = null; save(); nav.go('train'); };
+const lastDate = s => (s ? ` · Last ${date(s.startedAt, { month: 'short', day: 'numeric' })}` : '');
+function lifting(state, day, label) {
   const goal = x => {
     const last = L.exerciseHistory(state, x.ex).at(-1), tip = L.suggestion(last, x, unit());
     if (!last) return h('span', { className: 'goal' }, `${x.sets} × ${x.min}–${x.max}`);
     return h('span', { className: 'goal' + (tip.kind === 'up' ? ' up' : '') }, tip.kind === 'up' && icon('up'), `${L.fmt(tip.w ?? last.top)} ${unit()}`);
   };
+  return h('section', { className: 'hero' }, h('p', { className: 'over' }, label), h('h2', {}, day.name),
+    h('ul', { className: 'plan' }, day.exercises.map(x => h('li', {}, h('span', {}, nameOf(x.ex)), goal(x)))),
+    h('button', { className: 'primary big', disabled: !day.exercises.length, onclick: () => { primeSound(); start(L.startSession(state, day)); } }, `Start ${day.name}`));
+}
+const cardioHero = (state, label) => h('section', { className: 'hero' }, h('p', { className: 'over' }, label), h('h2', {}, L.CARDIO_NAME), cardioPlan(),
+  h('button', { className: 'primary big', onclick: () => start(L.startCardio(state)) }, `Start ${L.CARDIO_NAME}`));
+function home() {
+  const { state } = store, days = state.routine.days, up = L.nextTraining(state);
+  const next = up?.cardio || !days.length ? L.CARDIO : L.nextDay(state).id;
+  const id = picked === L.CARDIO || days.some(d => d.id === picked) ? picked : next;
+  const label = id === next && up?.cardio === (id === L.CARDIO) ? when(up) : id === next ? 'Up next' : 'You picked';
+  const done = L.finished(state), other = (key, name, detail) => key !== id && h('button', { className: 'line', onclick: () => { picked = key; nav.render(); scrollTo(0, 0); } },
+    h('span', {}, h('b', {}, name), h('small', {}, detail + lastDate(done.filter(s => s.dayId === key).at(-1)))), icon('next'));
   return [
     h('h1', {}, 'Train'), week(), safety(),
-    h('section', { className: 'hero' },
-      h('p', { className: 'over' }, day === next ? when(state) : 'You picked'),
-      h('h2', {}, day.name),
-      h('ul', { className: 'plan' }, day.exercises.map(x => h('li', {}, h('span', {}, nameOf(x.ex)), goal(x)))),
-      h('button', { className: 'primary big', disabled: !day.exercises.length, onclick: () => { state.active = L.startSession(state, day); at = setAt = picked = null; save(); primeSound(); nav.go('train'); } }, `Start ${day.name}`)),
-    days.length > 1 && [h('h3', { className: 'label' }, 'Train something else'),
-      h('div', { className: 'group' }, days.filter(d => d !== day).map(d => {
-        const last = L.finished(state).filter(s => s.dayId === d.id).at(-1);
-        return h('button', { className: 'line', onclick: () => { picked = d.id; nav.render(); scrollTo(0, 0); } },
-          h('span', {}, h('b', {}, d.name), h('small', {}, `${plural(d.exercises.length, 'exercise')}${last ? ` · Last ${date(last.startedAt, { month: 'short', day: 'numeric' })}` : ''}`)), icon('next'));
-      }))],
+    id === L.CARDIO ? cardioHero(state, label) : lifting(state, days.find(d => d.id === id), label),
+    !days.length && h('button', { className: 'big', onclick: () => nav.go('settings/routine') }, 'Add a lifting day'),
+    days.length > 0 && [h('h3', { className: 'label' }, 'Train something else'),
+      h('div', { className: 'group' }, days.map(d => other(d.id, d.name, plural(d.exercises.length, 'exercise'))), other(L.CARDIO, L.CARDIO_NAME, '4 × 4 min intervals'))],
   ];
 }
 
 // ---------- during the workout ----------
+const work = s => (s.cardio ? s.cardio.rounds : s.entries.flatMap(e => e.sets));
 const complete = e => e.sets.every(s => s.done);
-function stepper(label, value, step, parse, onchange) {
-  const input = h('input', { inputMode: label === 'Reps' ? 'numeric' : 'decimal', autocomplete: 'off', ariaLabel: label, value: value ?? '', placeholder: '0' });
-  const set = v => { input.value = v == null ? '' : L.fmt(v).replace(/,/g, ''); onchange(v); };
-  const bump = dir => {
-    const v = parse(input.value) ?? 0, s = typeof step === 'function' ? step(dir < 0 ? v - 0.1 : v) : step;
-    set(Math.max(label === 'Reps' ? 1 : 0, L.round1(v + dir * s)));
-  };
-  input.onfocus = () => input.select();
-  input.oninput = () => { const v = parse(input.value); input.classList.toggle('bad', !!input.value && v == null); onchange(v); };
-  return { set, el: h('div', { className: 'stepper' }, h('span', { className: 'steplabel' }, label),
-    h('div', {}, h('button', { ariaLabel: `Less ${label.toLowerCase()}`, onclick: () => bump(-1) }, icon('minus')), input, h('button', { ariaLabel: `More ${label.toLowerCase()}`, onclick: () => bump(1) }, icon('plus')))) };
-}
-
 function openCard(s, entry, i) {
   const u = unit(), last = L.exerciseHistory(store.state, entry.ex).at(-1), tip = L.suggestion(last, entry.target, u);
   const cur = setAt ?? entry.sets.findIndex(x => !x.done), set = entry.sets[cur];
@@ -82,7 +75,7 @@ function openCard(s, entry, i) {
     const was = set.w;
     let w = set.w == null ? null : inUnit(set), r = set.r ?? last?.sets[cur]?.r ?? entry.target.min;
     const weight = stepper(`Weight (${u})`, w, v => L.stepFor(v, u), L.parseNum, v => { w = v; });
-    const reps = stepper('Reps', r, 1, L.parseReps, v => { r = v; });
+    const reps = stepper('Reps', r, 1, L.parseReps, v => { r = v; }, { min: 1 });
     panel = h('div', { className: 'panel' }, h('p', { className: 'over' }, `Set ${cur + 1} of ${entry.sets.length}`),
       tip.kind === 'up' && !set.done && w !== tip.w && h('button', { className: 'chip', onclick: e => { weight.set(tip.w); e.currentTarget.remove(); } }, icon('up'), `Try ${L.fmt(tip.w)} ${u}`),
       h('div', { className: 'steppers' }, weight.el, reps.el),
@@ -118,10 +111,15 @@ function openCard(s, entry, i) {
 }
 
 function workout(s) {
-  const all = s.entries.flatMap(e => e.sets), done = all.filter(x => x.done).length;
-  if (at == null || at >= s.entries.length) at = s.entries.findIndex(e => !complete(e));
   const clock = h('span'), tick = () => { clock.textContent = `${Math.max(0, Math.floor((Date.now() - s.startedAt) / 60000))} min`; };
   tick(); const timer = setInterval(() => (clock.isConnected ? tick() : clearInterval(timer)), 10000);
+  const discard = async () => {
+    if (work(s).some(x => x.done) && !await ask('Discard this workout?', `The ${s.cardio ? 'intervals' : 'sets'} you logged in it will be lost.`, 'Discard', true)) return;
+    store.state.active = null; at = setAt = null; save(); stopRest(); nav.render();
+  };
+  if (s.cardio) return cardioWorkout(s, { finish: () => finish(s), discard, clock });
+  const all = work(s), done = all.filter(x => x.done).length;
+  if (at == null || at >= s.entries.length) at = s.entries.findIndex(e => !complete(e));
   return [
     h('header', { className: 'live' },
       h('div', {}, h('h1', {}, s.dayName), h('p', {}, h('b', {}, `${done}/${all.length}`), ' sets · ', clock)),
@@ -131,17 +129,15 @@ function workout(s) {
       icon(complete(e) ? 'check' : 'next'))),
     h('div', { className: 'stack' },
       h('button', { id: 'finish', className: 'big' + (done === all.length ? ' primary' : ''), onclick: () => finish(s) }, 'Finish workout'),
-      h('button', { className: 'text danger', onclick: async () => {
-        if (done && !await ask('Discard this workout?', 'The sets you logged in it will be lost.', 'Discard', true)) return;
-        store.state.active = null; at = setAt = null; save(); stopRest(); nav.render();
-      } }, 'Discard workout')),
+      h('button', { className: 'text danger', onclick: discard }, 'Discard workout')),
   ];
 }
 async function finish(s) {
-  const all = s.entries.flatMap(e => e.sets), logged = all.filter(L.isLogged).length;
-  if (!logged) return toast('Log at least one set first.');
-  if (logged < all.length && !await ask('Finish now?', `${plural(all.length - logged, 'set')} not logged. They will not be counted.`, 'Finish')) return;
-  all.forEach(x => { x.done = L.isLogged(x); });
+  const all = work(s), noun = s.cardio ? 'interval' : 'set', logged = all.filter(s.cardio ? x => x.done : L.isLogged).length;
+  if (!logged) return toast(`Log at least one ${noun} first.`);
+  if (logged < all.length && !await ask('Finish now?', `${plural(all.length - logged, noun)} not logged. They will not be counted.`, 'Finish')) return;
+  if (s.cardio) all.forEach(x => { if (!x.done) Object.assign(x, { v: null, hr: null }); });
+  else all.forEach(x => { x.done = L.isLogged(x); });
   s.finishedAt = s.updatedAt = Date.now();
   store.state.sessions[s.id] = s; store.state.active = null; at = setAt = null;
   save(); stopRest(); queueSync();

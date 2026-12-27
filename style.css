@@ -76,11 +76,14 @@ dialog{border:0;border-radius:20px;padding:22px;width:min(380px,calc(100% - 32px
 @media(hover:hover){button:not(:disabled):hover{filter:brightness(.97)}.line:is(button):hover{background:var(--field)}}
 .days .planned i{background:var(--wash);color:var(--accent-ink)}.days span:not(.on,.planned) i{background:none}
 .line.tall{display:grid;justify-content:stretch;align-items:stretch;gap:8px;padding-bottom:14px}
+.days em{display:block;font:600 11px/1.3 var(--num);color:var(--accent-ink);margin-top:3px}.plan+.after{margin:-6px 0 16px}
+.phase{background:var(--wash);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:15px}.exercise.open select,.pick select{margin-top:4px;color:var(--ink);font-size:16px}.pick{margin-bottom:12px}
+.edit.four{grid-template-columns:20px 1fr 1fr 1fr}.line .short{width:84px;text-align:center;margin:0}
 /* laptop */
 @media(min-width:1000px){
 #tabs{inset:0 auto 0 0;width:200px;flex-direction:column;border:0;border-right:1px solid var(--grid);padding:28px 12px;gap:4px}#tabs button{flex:none;flex-direction:row;justify-content:flex-start;font-size:15px;gap:12px;padding:10px 12px}#tabs .on{background:var(--wash)}.livedot{left:auto;right:14px;top:18px}
 body{padding-left:200px}main{padding-top:36px;padding-bottom:60px}main.progress{max-width:1240px;padding-inline:32px}#rest,#toast{left:calc(50% + 100px);bottom:24px!important}
 .overview{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:12px;margin-bottom:20px}.overview .tiles{grid-auto-flow:row;margin:0}.overview .chart{margin:0}
-.split{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:28px;align-items:start}.split>div:first-child{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;border-radius:18px}.split .seg{max-width:420px}}
+.split{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:28px;align-items:start}.split>div:first-child{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;border-radius:18px}.split .seg,.split .pick{max-width:420px}.split>div>.label:first-child{margin-top:4px}}
 @media(min-width:1300px){.split .charts{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

@@ -13,7 +13,7 @@ export function settings([page]) {
   return [h('h1', {}, 'Settings'),
     label('Training'), h('div', { className: 'group' },
       link('Routine', state.routine.days.map(d => d.name).join(', ') || 'Empty', () => nav.go('settings/routine')),
-      h('div', { className: 'line tall' }, h('span', {}, h('b', {}, 'Training days')), h('div', { className: 'seg', role: 'group', ariaLabel: 'Training days' }, [[[1, 3, 5], 'Mon, Wed, Fri'], [[2, 4, 6], 'Tue, Thu, Sat']].map(([days, text]) => {
+      h('div', { className: 'line tall' }, h('span', {}, h('b', {}, 'Training days'), h('small', {}, `Norwegian 4x4 on ${L.cardioDay(state.settings) ? 'Monday' : 'Sunday'}`)), h('div', { className: 'seg', role: 'group', ariaLabel: 'Training days' }, [[[1, 3, 5], 'Mon, Wed, Fri'], [[2, 4, 6], 'Tue, Thu, Sat']].map(([days, text]) => {
         const on = state.settings.days.join() === days.join();
         return h('button', { className: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => change({ days }) }, text);
       }))),
@@ -21,6 +21,14 @@ export function settings([page]) {
         h('button', { className: unit() === k ? 'on' : '', 'aria-pressed': String(unit() === k), onclick: () => change({ unit: k }) }, k)))),
       h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Rest timer'), h('small', {}, 'Optional. Starts after each logged set')), h('select', { onchange: e => change({ timer: +e.target.value }) },
         [[0, 'Off'], [60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']].map(([v, t]) => h('option', { value: v, selected: v === state.settings.timer }, t))))),
+    label('Norwegian 4x4'), h('div', { className: 'group' },
+      h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Max heart rate'), h('small', {}, 'Optional. Shows your target zone in bpm')), h('input', { className: 'short', inputMode: 'numeric', autocomplete: 'off', placeholder: 'bpm', value: state.settings.maxHR ?? '', onchange: e => {
+        const t = e.target.value.trim(), n = L.parseHR(t);
+        if (t && (n == null || n < 100 || n > 230)) { e.target.value = state.settings.maxHR ?? ''; return toast('Enter a number between 100 and 230.'); }
+        change({ maxHR: n });
+      } })),
+      h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Speed')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Speed units' }, ['mph', 'km/h'].map(k =>
+        h('button', { className: state.settings.speed === k ? 'on' : '', 'aria-pressed': String(state.settings.speed === k), onclick: () => change({ speed: k }) }, k))))),
     label('Your data'), h('div', { className: 'group' },
       link('Sync', sync ? (meta.syncError ? 'Not synced. Tap to fix' : `On, last synced ${when(meta.syncAt)}`) : 'Off. Workouts are only on this device', () => nav.go('settings/sync')),
       link('Back up to a file', meta.backupAt ? `Last backup ${when(meta.backupAt)}` : 'Never backed up', backup),
