@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-const M = { l: 44, r: 16, t: 22, b: 24 }, H = 210;
+const M = { l: 44, r: 16, t: 22, b: 24 };
 const shortDate = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const fullDate = t => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -15,9 +15,9 @@ export function ticks(lo, hi, n = 4) {
    Several series share one axis; values may contain null. */
 export function chart(opts) {
   const { title, sub, type = 'line', series, times, fmt = String, unit = '' } = opts;
-  const u = unit ? ' ' + unit : '';
+  const u = unit ? ' ' + unit : '', H = opts.height ?? 200;
   const xLabel = opts.xLabel ?? fullDate;
-  const plot = h('div', { className: 'plot', tabIndex: 0, role: 'group', ariaLabel: `${title}. Use the arrow keys to read values.` });
+  const plot = h('div', { className: 'plot', style: { height: H + 'px' }, tabIndex: 0, role: 'group', ariaLabel: `${title}. Use the arrow keys to read values.` });
   const tip = h('div', { className: 'tip', hidden: true });
   const wrap = h('div', { className: 'plotwrap' }, plot, tip);
   let show = () => {}, active = -1;
@@ -61,7 +61,7 @@ export function chart(opts) {
         const pts = s.values.map((v, i) => (v == null ? null : [x(i), y(v)])).filter(Boolean);
         if (!pts.length) return;
         svg.append(h('path', { class: `s${k + 1} line`, d: 'M' + pts.map(p => p.join()).join('L') }));
-        const dots = pts.length <= 24 ? pts : [pts.at(-1)];
+        const dots = pts.length <= 12 ? pts : [pts.at(-1)];
         for (const p of dots) svg.append(h('circle', { class: `s${k + 1} dot`, cx: p[0], cy: p[1], r: 4 }));
         if (series.length === 1) svg.append(h('text', { class: 'end', x: Math.min(pts.at(-1)[0] + 4, W - 2), y: pts.at(-1)[1] - 10, 'text-anchor': 'end' }, fmt(s.values.filter(v => v != null).at(-1)) + u));
       });
@@ -109,4 +109,13 @@ export function chart(opts) {
     h('details', {}, h('summary', {}, 'View as table'), h('div', { className: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Date'), series.map(s => h('th', {}, s.name + (unit ? ` (${unit})` : ''))))),
       h('tbody', {}, times.map((t, i) => h('tr', {}, h('td', {}, xLabel(t)), series.map(s => h('td', {}, s.values[i] == null ? '–' : fmt(s.values[i]))))).reverse())))));
+}
+
+// Small trend line for lists. Decorative: the numbers sit next to it.
+export function spark(values, W = 72, H = 28) {
+  const svg = h('svg', { width: W, height: H, class: 'spark', 'aria-hidden': 'true' });
+  if (values.length < 2) return svg;
+  const lo = Math.min(...values), hi = Math.max(...values), x = i => 4 + (i / (values.length - 1)) * (W - 8), y = v => (hi === lo ? H / 2 : H - 5 - ((v - lo) / (hi - lo)) * (H - 10));
+  svg.append(h('path', { class: 's1 line', d: 'M' + values.map((v, i) => `${x(i)},${y(v)}`).join('L') }), h('circle', { class: 's1 dot', cx: x(values.length - 1), cy: y(values.at(-1)), r: 4 }));
+  return svg;
 }

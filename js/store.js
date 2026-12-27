@@ -1,0 +1,82 @@
+// App state, saving, sync and the small helpers every screen uses.
+import * as L from './logic.js';
+import { h } from './dom.js';
+import { syncOnce } from './sync.js';
+
+const KEY = 'gym-tracker', SYNC = 'gym-tracker-sync', META = 'gym-tracker-meta';
+const $ = id => document.getElementById(id);
+function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return L.defaultState();
+  try { return L.clean(JSON.parse(raw)); } catch {
+    localStorage.setItem(KEY + '-damaged', raw); // never overwrite unreadable data silently
+    return L.defaultState();
+  }
+}
+export const store = { state: load(), sync: read(SYNC, null), meta: read(META, { backupAt: 0, syncAt: 0 }) };
+// Filled in by app.js, so screens can navigate without importing it.
+export const nav = { render() {}, go() {}, idle: () => true };
+
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(store.state)); }
+  catch { toast('Could not save. The device storage may be full.'); }
+}
+export const saveMeta = () => localStorage.setItem(META, JSON.stringify(store.meta));
+addEventListener('storage', e => { if (e.key === KEY) { store.state = load(); nav.render(); } });
+
+// ---------- helpers ----------
+let toastTimer;
+export function toast(msg) {
+  $('toast').textContent = msg; $('toast').classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3500);
+}
+export function ask(title, text, yes, danger) {
+  return new Promise(done => {
+    const d = $('dlg');
+    const answer = v => { done(v); d.close(); }; // the close event can arrive late, so answer first
+    d.replaceChildren(h('h3', {}, title), h('p', { className: 'sub' }, text), h('div', { className: 'actions' },
+      h('button', { onclick: () => answer(false) }, 'Cancel'),
+      h('button', { className: danger ? 'danger' : 'primary', onclick: () => answer(true) }, yes)));
+    d.oncancel = () => done(false);
+    d.showModal();
+  });
+}
+export const unit = () => store.state.settings.unit;
+export const nameOf = id => store.state.routine.names[id] ?? 'Exercise';
+export const date = (t, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(t).toLocaleDateString('en-US', o);
+export const num = n => Math.round(n).toLocaleString('en-US');
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export const inUnit = s => L.round1(L.convert(s.w, s.u, unit()));
+export const setText = s => `${L.fmt(inUnit(s))} × ${s.r}`;
+
+// ---------- sync ----------
+let syncTimer, syncing = false;
+const explain = e => (e instanceof TypeError ? 'Could not reach GitHub. Check your connection.' : e.message);
+export function queueSync() { if (store.sync) { clearTimeout(syncTimer); syncTimer = setTimeout(() => runSync(false), 1500); } }
+export async function connect(config) {
+  try { store.state = await syncOnce(() => store.state, config); } catch (e) { toast(explain(e)); return false; }
+  store.sync = config; localStorage.setItem(SYNC, JSON.stringify(config));
+  Object.assign(store.meta, { syncAt: Date.now(), syncError: '' }); saveMeta(); save(); toast('Connected and synced.');
+  return true;
+}
+export function disconnect() { store.sync = null; store.meta.syncError = ''; saveMeta(); localStorage.removeItem(SYNC); }
+export async function runSync(manual) {
+  if (!store.sync || syncing) return;
+  if (!navigator.onLine) return manual && toast('You are offline. It will sync later.');
+  syncing = true;
+  try {
+    const before = JSON.stringify(L.shared(store.state)), hadError = !!store.meta.syncError;
+    store.state = await syncOnce(() => store.state, store.sync);
+    Object.assign(store.meta, { syncAt: Date.now(), syncError: '' }); saveMeta(); save();
+    // Redraw only when something arrived and nobody is typing.
+    if (manual || (nav.idle() && (hadError || before !== JSON.stringify(L.shared(store.state))))) nav.render();
+    if (manual) toast('Synced.');
+  } catch (e) {
+    store.meta.syncError = explain(e); saveMeta();
+    if (manual) toast(store.meta.syncError);
+    if (manual || nav.idle()) nav.render();
+  } finally { syncing = false; }
+}
+addEventListener('online', () => runSync(false));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) runSync(false); });

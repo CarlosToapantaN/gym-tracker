@@ -22,7 +22,7 @@ export function defaultRoutine() {
   };
 }
 export const defaultState = () => ({
-  v: 1, settings: { unit: 'lb', rest: 120, updatedAt: 0 },
+  v: 1, settings: { unit: 'lb', timer: 0, updatedAt: 0 },
   routine: defaultRoutine(), sessions: {}, active: null,
 });
 
@@ -76,21 +76,46 @@ export function records(history) {
   return { weight, e1rm: best };
 }
 
-// Exercises whose estimated 1RM in this session beats every earlier session.
-export function sessionPRs(state, sessionId) {
-  const s = state.sessions[sessionId];
-  if (!s || s.deleted) return [];
-  return [...new Set(s.entries.map(e => e.ex))].filter(ex => {
-    const h = exerciseHistory(state, ex);
-    const i = h.findIndex(x => x.id === sessionId);
-    return i > 0 && h[i].e1rm > Math.max(...h.slice(0, i).map(x => x.e1rm)) + 1e-6;
-  });
+// Session id -> exercises whose estimated 1RM beat every earlier session. One pass over the log.
+export function prMap(state) {
+  const best = {}, out = {};
+  for (const s of finished(state)) {
+    const now = {};
+    for (const e of s.entries) for (const x of e.sets) if (isLogged(x)) now[e.ex] = Math.max(now[e.ex] ?? 0, e1rm(convert(x.w, x.u, 'lb'), x.r));
+    out[s.id] = Object.keys(now).filter(ex => ex in best && now[ex] > best[ex] + 1e-6);
+    for (const ex in now) best[ex] = Math.max(best[ex] ?? 0, now[ex]);
+  }
+  return out;
+}
+export const sessionPRs = (state, id) => prMap(state)[id] ?? [];
+
+// Light lifts need smaller jumps: +5 lb on a 12.5 lb raise would be 40%.
+export const stepFor = (w, unit) => (unit === 'kg' ? (w < 20 ? 1 : 2.5) : w < 50 ? 2.5 : 5);
+
+export function sessionStats(s, unit) {
+  const done = s.entries.filter(e => e.sets.some(isLogged)), sets = done.flatMap(e => e.sets).filter(isLogged);
+  const min = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null;
+  return {
+    exercises: done.length, sets: sets.length,
+    volume: sets.reduce((a, x) => a + convert(x.w, x.u, unit) * x.r, 0),
+    minutes: min >= 1 && min <= 240 ? min : null, // longer means it was left open
+  };
+}
+
+// How an exercise went against the time before: weight first, then reps.
+export function compare(now, before, unit) {
+  if (!before) return { dir: 0, text: 'First time' };
+  const dw = round1(now.top - before.top);
+  if (dw) return { dir: Math.sign(dw), text: `${dw > 0 ? '+' : '−'}${fmt(Math.abs(dw))} ${unit}` };
+  const reps = h => h.sets.reduce((a, x) => a + x.r, 0), dr = reps(now) - reps(before);
+  if (dr) return { dir: Math.sign(dr), text: `${dr > 0 ? '+' : '−'}${Math.abs(dr)} rep${Math.abs(dr) === 1 ? '' : 's'}` };
+  return { dir: 0, text: 'Same' };
 }
 
 // Double progression: reach the top of the rep range on every set, then add weight.
 export function suggestion(last, target, unit) {
   if (!last) return { kind: 'start', text: `Pick a weight you can lift for ${target.min}–${target.max} reps.` };
-  const w = last.top, step = unit === 'kg' ? 2.5 : 5;
+  const w = last.top, step = stepFor(w, unit);
   const reps = last.sets.map(s => s.r);
   if (last.sets.some(s => s.r < target.min))
     return { kind: 'hold', text: `Below ${target.min} reps last time. Stay at ${fmt(w)} ${unit} or go slightly lighter.` };
@@ -194,7 +219,7 @@ export function clean(raw) {
   for (const [k, v] of Object.entries(raw.routine.names ?? {})) names[k] = str(v, 'Exercise');
   return {
     v: 1,
-    settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', rest: int(raw.settings?.rest, 0, 900, 120), updatedAt: num(raw.settings?.updatedAt) },
+    settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0), updatedAt: num(raw.settings?.updatedAt) },
     routine: {
       updatedAt: num(raw.routine.updatedAt), names,
       days: raw.routine.days.filter(d => typeof d?.id === 'string' && Array.isArray(d.exercises)).map(d => ({

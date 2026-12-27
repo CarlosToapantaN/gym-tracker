@@ -115,3 +115,29 @@ test('sync refuses a public repository', async () => {
   const g = fakeGitHub({ isPrivate: false });
   await assert.rejects(syncOnce(L.defaultState, cfg, g.fetch), /public/); assert.equal(g.puts, 0);
 });
+
+test('small weights move in small steps', () => {
+  const h = w => L.exerciseHistory(withS(sess('a', 1, 'x', [[w, 10], [w, 10]])), 'x')[0];
+  assert.equal(L.suggestion(h(12.5), T, 'lb').w, 15);
+  assert.equal(L.suggestion(h(100), T, 'lb').w, 105);
+});
+test('compare and stats', () => {
+  const s = withS(sess('a', 1, 'x', [[100, 8], [100, 8]]), sess('b', 2, 'x', [[100, 9], [100, 8]]), sess('c', 3, 'x', [[95, 9]]));
+  const h = L.exerciseHistory(s, 'x');
+  assert.equal(L.compare(h[0], undefined, 'lb').text, 'First time');
+  assert.equal(L.compare(h[1], h[0], 'lb').text, '+1 rep');
+  assert.equal(L.compare(h[2], h[1], 'lb').text, '−5 lb');
+  const st = L.sessionStats(s.sessions.b, 'lb');
+  assert.deepEqual([st.sets, st.volume, st.minutes], [2, 1700, null]);
+});
+test('every script is available offline', async () => {
+  const { readFile, readdir } = await import('node:fs/promises');
+  const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const f of await readdir(new URL('../js', import.meta.url))) assert.ok(sw.includes(`'js/${f}'`), f);
+});
+
+test('rest timer is off by default, also for data saved by the first version', () => {
+  assert.equal(L.defaultState().settings.timer, 0);
+  const old = L.defaultState(); old.settings = { unit: 'kg', rest: 120, updatedAt: 5 };
+  assert.deepEqual(L.clean(old).settings, { unit: 'kg', timer: 0, updatedAt: 5 });
+});
