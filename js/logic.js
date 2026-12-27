@@ -22,7 +22,7 @@ export function defaultRoutine() {
   };
 }
 export const defaultState = () => ({
-  v: 1, settings: { unit: 'lb', timer: 0, updatedAt: 0 },
+  v: 1, settings: { unit: 'lb', timer: 0, days: [1, 3, 5], change: null, updatedAt: 0 },
   routine: defaultRoutine(), sessions: {}, active: null,
 });
 
@@ -151,6 +151,25 @@ export function startSession(state, day, now = Date.now()) {
   };
 }
 
+// ---------- schedule ----------
+// Weekdays as in Date.getDay(): 0 = Sunday. A planned change takes over on its own from its date.
+export const dateKey = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
+export const schedule = (settings, now = Date.now()) => (settings.change && dateKey(now) >= settings.change.from
+  ? { days: settings.change.days, change: null } : { days: settings.days, change: settings.change });
+export const isTrainingDay = (settings, t) => schedule(settings, t).days.includes(new Date(t).getDay());
+export function weekDays(t = Date.now()) {
+  return Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart(t)); d.setDate(d.getDate() + i); return d.getTime(); });
+}
+// Next planned day, counting today unless a workout is already done today.
+export function nextTraining(state, now = Date.now()) {
+  const trained = finished(state).some(s => dateKey(s.startedAt) === dateKey(now));
+  for (let i = trained ? 1 : 0; i < 15; i++) {
+    const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+    if (isTrainingDay(state.settings, d.getTime())) return { t: d.getTime(), inDays: i };
+  }
+  return null;
+}
+
 export function weekStart(t) {
   const d = new Date(t);
   d.setHours(0, 0, 0, 0);
@@ -191,6 +210,11 @@ const cleanTarget = t => {
   const min = int(t?.min, 1, 200, 8);
   return { sets: int(t?.sets, 1, 20, 2), min, max: Math.max(min, int(t?.max, 1, 200, 10)) };
 };
+const cleanDays = d => {
+  const v = Array.isArray(d) ? [...new Set(d.filter(x => Number.isInteger(x) && x >= 0 && x <= 6))].sort() : [];
+  return v.length ? v : null;
+};
+const cleanChange = c => (cleanDays(c?.days) && /^\d{4}-\d{2}-\d{2}$/.test(c.from) ? { from: c.from, days: cleanDays(c.days) } : null);
 function cleanSession(s, id) {
   if (s?.deleted) return { id, deleted: true, updatedAt: num(s.updatedAt) };
   if (!Array.isArray(s?.entries) || !num(s.startedAt)) return null;
@@ -219,7 +243,8 @@ export function clean(raw) {
   for (const [k, v] of Object.entries(raw.routine.names ?? {})) names[k] = str(v, 'Exercise');
   return {
     v: 1,
-    settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0), updatedAt: num(raw.settings?.updatedAt) },
+    settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0),
+      days: cleanDays(raw.settings?.days) ?? [1, 3, 5], change: cleanChange(raw.settings?.change), updatedAt: num(raw.settings?.updatedAt) },
     routine: {
       updatedAt: num(raw.routine.updatedAt), names,
       days: raw.routine.days.filter(d => typeof d?.id === 'string' && Array.isArray(d.exercises)).map(d => ({

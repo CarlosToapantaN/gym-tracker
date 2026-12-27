@@ -11,14 +11,19 @@ export function train() { return store.state.active ? workout(store.state.active
 
 // ---------- before the workout ----------
 function week() {
-  const start = new Date(L.weekStart(Date.now())), all = L.finished(store.state), goal = store.state.routine.days.length;
-  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
-  const on = d => all.some(s => new Date(s.startedAt).toDateString() === d.toDateString());
-  const n = all.filter(s => s.startedAt >= start.getTime()).length;
+  const days = L.weekDays().map(t => new Date(t)), all = L.finished(store.state), { settings } = store.state;
+  const planned = d => L.isTrainingDay(settings, d), goal = days.filter(planned).length;
+  const on = d => all.some(s => L.dateKey(s.startedAt) === L.dateKey(d));
+  const n = all.filter(s => s.startedAt >= days[0].getTime()).length;
   return h('section', { className: 'week' },
-    h('p', {}, h('b', {}, `${n} of ${goal}`), ' workouts this week'),
-    h('div', { className: 'days' }, days.map(d => h('span', { className: (on(d) ? 'on' : '') + (d.toDateString() === new Date().toDateString() ? ' today' : '') },
+    h('p', {}, h('b', {}, `${n} of ${goal}`), goal === 1 ? ' workout this week' : ' workouts this week'),
+    h('div', { className: 'days' }, days.map(d => h('span', { title: on(d) ? 'Done' : planned(d) ? 'Training day' : 'Rest day', className: (on(d) ? 'on' : planned(d) ? 'planned' : '') + (d.toDateString() === new Date().toDateString() ? ' today' : '') },
       h('small', {}, date(d, { weekday: 'narrow' })), h('i', {}, on(d) ? icon('check') : d.getDate())))));
+}
+function when(state) {
+  const n = L.nextTraining(state);
+  if (!n) return 'Up next';
+  return n.inDays === 0 ? 'Today' : `Up next, ${n.inDays === 1 ? 'tomorrow' : date(n.t, n.inDays < 7 ? { weekday: 'long' } : undefined)}`;
 }
 function safety() {
   const { sync, meta } = store;
@@ -39,7 +44,7 @@ function home() {
   return [
     h('h1', {}, 'Train'), week(), safety(),
     h('section', { className: 'hero' },
-      h('p', { className: 'over' }, day === next ? 'Up next' : 'You picked'),
+      h('p', { className: 'over' }, day === next ? when(state) : 'You picked'),
       h('h2', {}, day.name),
       h('ul', { className: 'plan' }, day.exercises.map(x => h('li', {}, h('span', {}, nameOf(x.ex)), goal(x)))),
       h('button', { className: 'primary big', disabled: !day.exercises.length, onclick: () => { state.active = L.startSession(state, day); at = setAt = picked = null; save(); primeSound(); nav.go('train'); } }, `Start ${day.name}`)),
