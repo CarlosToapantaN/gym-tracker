@@ -5,8 +5,7 @@ import { store, nav, save, saveMeta, queueSync, runSync, connect, disconnect, to
 export function settings([page]) {
   if (page === 'routine') return routine();
   if (page === 'sync') return syncPage();
-  if (page === 'schedule') return schedulePage();
-  const { state, sync, meta } = store, plan = L.schedule(state.settings);
+  const { state, sync, meta } = store;
   const change = patch => { Object.assign(state.settings, patch, { updatedAt: Date.now() }); save(); queueSync(); nav.render(); };
   const link = (title, detail, onclick) => h('button', { className: 'line', onclick }, h('span', {}, h('b', {}, title), h('small', {}, detail)), icon('next'));
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => restore(file) });
@@ -14,7 +13,10 @@ export function settings([page]) {
   return [h('h1', {}, 'Settings'),
     label('Training'), h('div', { className: 'group' },
       link('Routine', state.routine.days.map(d => d.name).join(', ') || 'Empty', () => nav.go('settings/routine')),
-      link('Training days', daysText(plan.days) + (plan.change ? `. From ${day(plan.change.from)}: ${daysText(plan.change.days)}` : ''), () => nav.go('settings/schedule')),
+      h('div', { className: 'line tall' }, h('span', {}, h('b', {}, 'Training days')), h('div', { className: 'seg', role: 'group', ariaLabel: 'Training days' }, [[[1, 3, 5], 'Mon, Wed, Fri'], [[2, 4, 6], 'Tue, Thu, Sat']].map(([days, text]) => {
+        const on = state.settings.days.join() === days.join();
+        return h('button', { className: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => change({ days }) }, text);
+      }))),
       h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Units')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Units' }, ['lb', 'kg'].map(k =>
         h('button', { className: unit() === k ? 'on' : '', 'aria-pressed': String(unit() === k), onclick: () => change({ unit: k }) }, k)))),
       h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Rest timer'), h('small', {}, 'Optional. Starts after each logged set')), h('select', { onchange: e => change({ timer: +e.target.value }) },
@@ -49,36 +51,6 @@ async function restore(input) {
     save(); queueSync(); nav.render();
     toast(`Backup restored. ${plural(L.finished(store.state).length - before, 'workout')} added.`);
   } catch (e) { toast(e instanceof SyntaxError ? 'That file is not a valid backup.' : e.message); }
-}
-
-const WEEK = [1, 2, 3, 4, 5, 6, 0], NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const daysText = days => WEEK.filter(d => days.includes(d)).map(d => NAMES[d]).join(', ');
-const day = key => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); };
-let draft = null; // planned change being written, saved once it has a date
-function schedulePage() {
-  const { state } = store, { days, change } = L.schedule(state.settings);
-  const put = patch => { state.settings = { ...state.settings, days, change, ...patch, updatedAt: Date.now() }; save(); queueSync(); nav.render(); };
-  const picker = (label, value, onchange) => h('div', { className: 'weekpick', role: 'group', ariaLabel: label }, WEEK.map(d =>
-    h('button', { className: value.includes(d) ? 'on' : '', 'aria-pressed': String(value.includes(d)), onclick: () => {
-      const v = value.includes(d) ? value.filter(x => x !== d) : [...value, d].sort();
-      if (!v.length) return toast('Keep at least one day.');
-      onchange(v);
-    } }, NAMES[d])));
-  const plan = change ?? draft;
-  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  const setPlan = patch => {
-    const next = { ...plan, ...patch };
-    if (next.from && next.from >= L.dateKey(tomorrow)) { draft = null; put({ change: next }); }
-    else { if (next.from) toast('Pick a date after today.'); draft = { ...next, from: '' }; if (change) put({ change: null }); else nav.render(); }
-  };
-  return [h('button', { className: 'back', onclick: () => { draft = null; nav.go('settings'); } }, icon('back'), 'Settings'), h('h1', {}, 'Training days'),
-    h('section', { className: 'card' }, h('h3', {}, change ? `Until ${day(change.from)}` : 'Now'), picker('Current training days', days, v => put({ days: v }))),
-    plan ? h('section', { className: 'card' }, h('h3', {}, 'Then switch to'), picker('Training days after the change', plan.days, v => setPlan({ days: v })),
-      h('label', {}, 'Starting on', h('input', { type: 'date', min: L.dateKey(tomorrow), value: plan.from, onchange: e => setPlan({ from: e.target.value }) })),
-      h('p', { className: 'sub' }, change ? 'The app switches by itself on that date.' : 'Choose a date to save this change.'),
-      h('div', { className: 'quiet' }, h('button', { onclick: () => { draft = null; if (change) put({ change: null }); else nav.render(); } }, 'Remove change')))
-      : h('button', { className: 'big', onclick: () => { draft = { from: '', days: days.join() === '2,4,6' ? [1, 3, 5] : [2, 4, 6] }; nav.render(); } }, 'Plan a change'),
-    h('p', { className: 'sub', style: { marginTop: '16px' } }, 'Workouts keep their order. If you miss a day, the next one picks up where you left off.')];
 }
 
 function syncPage() {

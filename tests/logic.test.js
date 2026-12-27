@@ -139,25 +139,22 @@ test('every script is available offline', async () => {
 test('rest timer is off by default, also for data saved by the first version', () => {
   assert.equal(L.defaultState().settings.timer, 0);
   const old = L.defaultState(); old.settings = { unit: 'kg', rest: 120, updatedAt: 5 };
-  assert.deepEqual(L.clean(old).settings, { unit: 'kg', timer: 0, days: [1, 3, 5], change: null, updatedAt: 5 });
+  assert.deepEqual(L.clean(old).settings, { unit: 'kg', timer: 0, days: [1, 3, 5], updatedAt: 5 });
 });
 
-test('schedule: Mon/Wed/Fri until the planned date, then Tue/Thu/Sat', () => {
+test('training days switch at once', () => {
   const at = (d, h = 9) => new Date(2027, 0, d, h).getTime(); // Jan 4 2027 is a Monday
-  const s = L.defaultState();
-  s.settings.change = { from: '2027-01-18', days: [2, 4, 6] };
-  const plan = first => L.weekDays(at(first)).filter(t => L.isTrainingDay(s.settings, t)).map(t => new Date(t).getDate());
-  assert.deepEqual(plan(11), [11, 13, 15]);
-  assert.deepEqual(plan(18), [19, 21, 23]);
-  assert.equal(new Date(L.nextTraining(s, at(16)).t).getDate(), 19);      // Saturday before the change
-  assert.equal(L.nextTraining(s, at(15, 23)).inDays, 0);                  // Friday
-  s.sessions.a = sess('a', at(15), 'x', [[1, 8]]);
-  assert.equal(new Date(L.nextTraining(s, at(15, 23)).t).getDate(), 19);  // Friday, already trained
-  assert.deepEqual(L.schedule(s.settings, at(17, 23)).days, [1, 3, 5]);
-  assert.deepEqual(L.schedule(s.settings, at(18, 0)), { days: [2, 4, 6], change: null });
+  const s = L.defaultState(), week = () => L.weekDays(at(6)).filter(t => L.isTrainingDay(s.settings, t)).map(t => new Date(t).getDate());
+  assert.deepEqual(week(), [4, 6, 8]);
+  assert.equal(L.nextTraining(s, at(6)).inDays, 0);
+  s.sessions.a = sess('a', at(6), 'x', [[1, 8]]);
+  assert.equal(L.nextTraining(s, at(6, 23)).inDays, 2);
+  s.settings.days = [2, 4, 6];
+  assert.deepEqual(week(), [5, 7, 9]);
+  assert.equal(L.nextTraining(s, at(6, 23)).inDays, 1);
   assert.deepEqual(L.clean(JSON.parse(JSON.stringify(s))).settings, s.settings);
 });
-test('schedule: bad data falls back to the default', () => {
-  const s = L.defaultState(); s.settings.days = [9]; s.settings.change = { from: 'soon', days: [2] };
-  const c = L.clean(s).settings; assert.deepEqual([c.days, c.change], [[1, 3, 5], null]);
+test('bad training days fall back to the default', () => {
+  const s = L.defaultState(); s.settings.days = [9];
+  assert.deepEqual(L.clean(s).settings.days, [1, 3, 5]);
 });
