@@ -33,7 +33,7 @@ test('units, e1rm, volume', () => {
 });
 test('mixed units compare correctly', () => {
   const s = withS(sess('a', 1, 'x', [[100, 8]]), sess('b', 2, 'x', [[50, 8]], 'upper-1', 'kg'));
-  assert.equal(L.round1(L.exerciseHistory(s, 'x')[1].top), 110.2);
+  assert.equal(L.round1(L.exerciseHistory(s, 'x', 'lb')[1].top), 110.2);
   assert.deepEqual(L.sessionPRs(s, 'b'), ['x']);
 });
 test('suggestions', () => {
@@ -198,4 +198,23 @@ test('4x4 survives storage, backup, sync and CSV; junk is dropped', async () => 
   assert.deepEqual((await syncOnce(L.defaultState, cfg, g.fetch)).sessions.a, s.sessions.a);
   assert.match(L.toCSV(s), /2026-12-27,"Norwegian 4x4","Treadmill",1,,,,8.5,mph,1,172\r\n$/);
   s.sessions.a.cardio.act = 'constructor'; delete s.sessions.a.entries; assert.equal(L.clean(s).sessions.a, undefined);
+});
+
+test('each exercise keeps its own unit; lb and kg mix in one workout', () => {
+  const s = withS(sess('a', 1, 'chest-press', [[100, 10], [100, 10]]), sess('b', 2, 'chest-flyes', [[20, 10], [20, 10]], 'upper-1', 'kg'));
+  assert.deepEqual([L.exerciseUnit(s, 'chest-press'), L.exerciseUnit(s, 'chest-flyes'), L.exerciseUnit(s, 'rear-delt')], ['lb', 'kg', 'lb']);
+  const n = L.startSession(s, s.routine.days[0]);
+  assert.deepEqual(n.entries.slice(0, 3).map(e => [e.sets[0].w, e.sets[0].u]), [[100, 'lb'], [20, 'kg'], [null, 'lb']]);
+  s.settings.unit = 'kg'; assert.equal(L.exerciseUnit(s, 'chest-press'), 'lb'); assert.equal(L.exerciseUnit(s, 'rear-delt'), 'kg');
+});
+test('changing unit on an exercise converts its history, not the log', () => {
+  const s = withS(sess('a', 1, 'x', [[100, 8]]), sess('b', 2, 'x', [[45.4, 8]], 'upper-1', 'kg'), sess('c', 3, 'x', [[47.5, 8]], 'upper-1', 'kg'));
+  const h = L.exerciseHistory(s, 'x');
+  assert.deepEqual(h.map(x => L.round1(x.top)), [45.4, 45.4, 47.5]); assert.deepEqual(h[0].sets[0].raw, { w: 100, u: 'lb', r: 8 });
+  assert.equal(L.compare(h[1], h[0], 'kg').text, 'Same');            // the same load is not progress...
+  assert.deepEqual([L.sessionPRs(s, 'b'), L.sessionPRs(s, 'c')], [[], ['x']]); // ...nor a record
+  assert.equal(L.compare(h[2], h[1], 'kg').text, '+2.1 kg');
+});
+test('one more rep on a very light weight is still a record', () => {
+  const s = withS(sess('a', 1, 'x', [[5, 9]]), sess('b', 2, 'x', [[5, 10]])); assert.deepEqual(L.sessionPRs(s, 'b'), ['x']);
 });

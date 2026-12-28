@@ -47,8 +47,8 @@ export const nameOf = id => store.state.routine.names[id] ?? 'Exercise';
 export const date = (t, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(t).toLocaleDateString('en-US', o);
 export const num = n => Math.round(n).toLocaleString('en-US');
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-export const inUnit = s => L.round1(L.convert(s.w, s.u, unit()));
-export const setText = s => `${L.fmt(inUnit(s))} × ${s.r}`;
+export const unitOf = ex => L.exerciseUnit(store.state, ex);
+export const setText = s => `${L.fmt(s.w)} ${s.u} × ${s.r}`; // always as it was logged
 
 // ---------- sync ----------
 let syncTimer, syncing = false;

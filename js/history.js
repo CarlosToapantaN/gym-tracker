@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import { h, icon } from './dom.js';
-import { store, nav, save, queueSync, ask, unit, nameOf, date, num, plural, setText, inUnit } from './store.js';
+import { store, nav, save, queueSync, ask, unit, nameOf, date, num, plural, setText, unitOf } from './store.js';
 import { tile } from './ui.js';
 import { cardioLine, cardioSummary, cardioEditor } from './cardio.js';
 
@@ -38,7 +38,7 @@ function summary(s) {
     h('div', { className: 'tiles' }, tile('Volume', num(st.volume), dv == null ? u : `${dv >= 0 ? '+' : '−'}${num(Math.abs(dv))} ${u} vs last`), tile('Sets', String(st.sets), plural(st.exercises, 'exercise')), st.minutes && tile('Time', `${st.minutes} min`, '')),
     prs.length > 0 && h('div', { className: 'records' }, icon('star'), h('div', {}, h('b', {}, prs.length === 1 ? 'New record' : `${prs.length} new records`), h('small', {}, prs.map(nameOf).join(', ')))),
     h('div', { className: 'group' }, s.entries.filter(e => e.sets.some(L.isLogged)).map(e => {
-      const hist = L.exerciseHistory(store.state, e.ex), i = hist.findIndex(x => x.id === s.id), c = L.compare(hist[i], hist[i - 1], u);
+      const hist = L.exerciseHistory(store.state, e.ex), i = hist.findIndex(x => x.id === s.id), c = L.compare(hist[i], hist[i - 1], unitOf(e.ex));
       return h('div', { className: 'line' }, h('span', {}, h('b', {}, nameOf(e.ex)), h('small', {}, e.sets.filter(L.isLogged).map(setText).join(', '))),
         h('span', { className: 'delta' + (c.dir > 0 ? ' pos' : c.dir < 0 ? ' neg' : '') }, c.text));
     })),
@@ -57,15 +57,16 @@ function editor(s) {
     h('button', { className: 'back', onclick: () => nav.go(`history/${s.id}`) }, icon('back'), s.dayName),
     h('h1', {}, 'Edit sets'), h('p', { className: 'sub lead' }, `${date(s.startedAt)}. Changes save as you type.`),
     s.entries.map(e => h('section', { className: 'card' }, h('h3', {}, nameOf(e.ex)),
-      h('div', { className: 'edit head' }, h('span', {}, 'Set'), h('span', {}, `Weight (${unit()})`), h('span', {}, 'Reps')),
+      h('div', { className: 'edit units head' }, h('span', {}, 'Set'), h('span', {}, 'Weight'), h('span', {}, 'Unit'), h('span', {}, 'Reps')),
       e.sets.map((x, i) => {
         const field = (label, value, parse, put, mode) => {
           const el = h('input', { inputMode: mode, autocomplete: 'off', ariaLabel: `${nameOf(e.ex)}, set ${i + 1} ${label}`, value: value ?? '', placeholder: '–', onfocus: () => el.select(),
             oninput: () => { const v = parse(el.value); el.classList.toggle('bad', !!el.value && v == null); put(v); touch(); } });
           return el;
         };
-        return h('div', { className: 'edit' }, h('span', {}, i + 1),
-          field('weight', x.w == null ? null : inUnit(x), L.parseNum, v => { x.w = v; x.u = unit(); }, 'decimal'),
+        return h('div', { className: 'edit units' }, h('span', {}, i + 1),
+          field('weight', x.w == null ? null : L.round1(x.w), L.parseNum, v => { x.w = v; }, 'decimal'),
+          h('select', { ariaLabel: `${nameOf(e.ex)}, set ${i + 1} unit`, onchange: ev => { x.u = ev.target.value; touch(); } }, ['lb', 'kg'].map(k => h('option', { value: k, selected: k === x.u }, k))),
           field('reps', x.r, L.parseReps, v => { x.r = v; }, 'numeric'));
       }),
       h('div', { className: 'quiet' }, h('button', { onclick: () => { const p = e.sets.at(-1); e.sets.push({ w: p?.w ?? null, u: p?.u ?? unit(), r: null, done: false }); touch(); nav.render(); } }, 'Add set')))),

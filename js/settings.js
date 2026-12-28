@@ -17,7 +17,7 @@ export function settings([page]) {
         const on = state.settings.days.join() === days.join();
         return h('button', { className: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => change({ days }) }, text);
       }))),
-      h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Units')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Units' }, ['lb', 'kg'].map(k =>
+      h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Units'), h('small', {}, 'For totals and new exercises. Each exercise remembers its own')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Units' }, ['lb', 'kg'].map(k =>
         h('button', { className: unit() === k ? 'on' : '', 'aria-pressed': String(unit() === k), onclick: () => change({ unit: k }) }, k)))),
       h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Rest timer'), h('small', {}, 'Optional. Starts after each logged set')), h('select', { onchange: e => change({ timer: +e.target.value }) },
         [[0, 'Off'], [60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']].map(([v, t]) => h('option', { value: v, selected: v === state.settings.timer }, t))))),

@@ -2,7 +2,7 @@ import * as L from './logic.js';
 import { h, icon } from './dom.js';
 import { chart, spark } from './charts.js';
 import { tile, delta } from './ui.js';
-import { store, nav, unit, nameOf, date, num, plural } from './store.js';
+import { store, nav, unitOf, nameOf, date, num, plural } from './store.js';
 
 let range = 0;
 export const wide = matchMedia('(min-width:1000px)');
@@ -31,7 +31,7 @@ function overview(state, done) {
 const exercises = (list, selected) => h('div', { className: 'group' }, list.map(({ id, hist }) => {
   const last = hist.at(-1), p = hist.length > 1 ? pct(hist[0], last) : null, best = last.sets.reduce((a, x) => (x.w > a.w || (x.w === a.w && x.r > a.r) ? x : a));
   return h('button', { className: 'line' + (id === selected ? ' selected' : ''), 'aria-current': id === selected ? 'true' : null, onclick: () => nav.go(`progress/${id}`) },
-    h('span', {}, h('b', {}, nameOf(id)), h('small', {}, `${L.fmt(best.w)} ${unit()} × ${best.r}`)),
+    h('span', {}, h('b', {}, nameOf(id)), h('small', {}, `${L.fmt(best.w)} ${unitOf(id)} × ${best.r}`)),
     spark(hist.slice(-12).map(x => x.e1rm)), p == null ? h('span', { className: 'delta' }, 'New') : delta(p, `${p > 0 ? '+' : ''}${L.fmt(p)}%`));
 }));
 
@@ -65,7 +65,7 @@ function cardio(state, acts) {
 
 function detail(item) {
   if (!item) return h('p', {}, 'No sets logged yet.');
-  const hist = item.hist.filter(x => x.t >= L.since(range)), u = unit();
+  const hist = item.hist.filter(x => x.t >= L.since(range)), u = unitOf(item.id);
   const head = [h('h1', { className: 'name' }, nameOf(item.id)), ranges()];
   if (!hist.length) return [head, h('section', { className: 'empty' }, h('p', {}, 'No sets logged in this period.'))];
   const rec = L.records(hist), last = hist.at(-1), p = hist.length > 1 ? pct(hist[0], last) : null, times = hist.map(x => x.t);

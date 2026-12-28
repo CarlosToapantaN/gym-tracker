@@ -48,12 +48,22 @@ export const isLogged = s => s.w != null && s.r != null;
 export const finished = state => Object.values(state.sessions)
   .filter(s => !s.deleted).sort((a, b) => a.startedAt - b.startedAt);
 
+// Each exercise keeps the unit it was last logged in: some machines are marked in lb, some plates in kg.
+export function exerciseUnit(state, exId) {
+  for (const s of finished(state).reverse()) {
+    const x = s.entries.filter(e => e.ex === exId).flatMap(e => e.sets).filter(isLogged).at(-1);
+    if (x) return x.u;
+  }
+  return state.settings.unit;
+}
+
 // One point per session in which the exercise was logged, oldest first.
-export function exerciseHistory(state, exId, unit = state.settings.unit) {
+// `w` is converted to one unit so sessions compare; `raw` is the set as it was logged.
+export function exerciseHistory(state, exId, unit = exerciseUnit(state, exId)) {
   const out = [];
   for (const s of finished(state)) {
     const sets = s.entries.filter(e => e.ex === exId).flatMap(e => e.sets).filter(isLogged)
-      .map(x => ({ w: convert(x.w, x.u, unit), r: x.r }));
+      .map(x => ({ w: convert(x.w, x.u, unit), r: x.r, raw: { w: x.w, u: x.u, r: x.r } }));
     if (!sets.length) continue;
     out.push({
       id: s.id, t: s.startedAt, day: s.dayName, sets,
@@ -77,12 +87,13 @@ export function records(history) {
 }
 
 // Session id -> exercises whose estimated 1RM beat every earlier session. One pass over the log.
+// The small margin keeps lb/kg rounding (100 lb = 45.4 kg) from counting as a record.
 export function prMap(state) {
   const best = {}, out = {};
   for (const s of finished(state)) {
     const now = {};
     for (const e of s.entries) for (const x of e.sets) if (isLogged(x)) now[e.ex] = Math.max(now[e.ex] ?? 0, e1rm(convert(x.w, x.u, 'lb'), x.r));
-    out[s.id] = Object.keys(now).filter(ex => ex in best && now[ex] > best[ex] + 1e-6);
+    out[s.id] = Object.keys(now).filter(ex => ex in best && now[ex] > best[ex] + Math.min(0.15, best[ex] * 0.01));
     for (const ex in now) best[ex] = Math.max(best[ex] ?? 0, now[ex]);
   }
   return out;
@@ -106,7 +117,7 @@ export function sessionStats(s, unit) {
 export function compare(now, before, unit) {
   if (!before) return { dir: 0, text: 'First time' };
   const dw = round1(now.top - before.top);
-  if (dw) return { dir: Math.sign(dw), text: `${dw > 0 ? '+' : '−'}${fmt(Math.abs(dw))} ${unit}` };
+  if (Math.abs(dw) > 0.2) return { dir: Math.sign(dw), text: `${dw > 0 ? '+' : '−'}${fmt(Math.abs(dw))} ${unit}` };
   const reps = h => h.sets.reduce((a, x) => a + x.r, 0), dr = reps(now) - reps(before);
   if (dr) return { dir: Math.sign(dr), text: `${dr > 0 ? '+' : '−'}${Math.abs(dr)} rep${Math.abs(dr) === 1 ? '' : 's'}` };
   return { dir: 0, text: 'Same' };
@@ -135,16 +146,15 @@ export function nextDay(state) {
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function startSession(state, day, now = Date.now()) {
-  const unit = state.settings.unit;
   return {
     id: newId(), dayId: day.id, dayName: day.name, startedAt: now, finishedAt: null, updatedAt: now,
     entries: day.exercises.map(x => {
-      const last = exerciseHistory(state, x.ex).at(-1);
+      const last = exerciseHistory(state, x.ex).at(-1), unit = exerciseUnit(state, x.ex);
       return {
         ex: x.ex, target: { sets: x.sets, min: x.min, max: x.max },
         sets: Array.from({ length: x.sets }, (_, i) => {
           const p = last && (last.sets[i] ?? last.sets.at(-1));
-          return { w: p ? round1(p.w) : null, u: unit, r: null, done: false };
+          return { w: p ? round1(p.raw.w) : null, u: p ? p.raw.u : unit, r: null, done: false };
         }),
       };
     }),

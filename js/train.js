@@ -1,11 +1,12 @@
 import * as L from './logic.js';
 import { h, icon } from './dom.js';
-import { store, nav, save, queueSync, toast, ask, unit, nameOf, date, plural, inUnit, setText } from './store.js';
+import { store, nav, save, queueSync, toast, ask, nameOf, date, plural, unitOf, setText } from './store.js';
 import { stepper } from './ui.js';
 import { cardioPlan, cardioWorkout } from './cardio.js';
 import { startRest, stopRest, primeSound } from './rest.js';
 
 let picked = null;          // day chosen instead of the suggested one
+let draft = null;           // what is typed for the open set, kept while its unit changes
 let loggedAt = 0;           // guards against a double tap logging two sets
 let at = null, setAt = null; // open exercise and set in the workout in progress
 
@@ -36,9 +37,9 @@ const start = s => { store.state.active = s; at = setAt = picked = null; save();
 const lastDate = s => (s ? ` · Last ${date(s.startedAt, { month: 'short', day: 'numeric' })}` : '');
 function lifting(state, day, label) {
   const goal = x => {
-    const last = L.exerciseHistory(state, x.ex).at(-1), tip = L.suggestion(last, x, unit());
+    const last = L.exerciseHistory(state, x.ex).at(-1), u = unitOf(x.ex), tip = L.suggestion(last, x, u);
     if (!last) return h('span', { className: 'goal' }, `${x.sets} × ${x.min}–${x.max}`);
-    return h('span', { className: 'goal' + (tip.kind === 'up' ? ' up' : '') }, tip.kind === 'up' && icon('up'), `${L.fmt(tip.w ?? last.top)} ${unit()}`);
+    return h('span', { className: 'goal' + (tip.kind === 'up' ? ' up' : '') }, tip.kind === 'up' && icon('up'), `${L.fmt(tip.w ?? last.top)} ${u}`);
   };
   return h('section', { className: 'hero' }, h('p', { className: 'over' }, label), h('h2', {}, day.name),
     h('ul', { className: 'plan' }, day.exercises.map(x => h('li', {}, h('span', {}, nameOf(x.ex)), goal(x)))),
@@ -66,28 +67,37 @@ function home() {
 const work = s => (s.cardio ? s.cardio.rounds : s.entries.flatMap(e => e.sets));
 const complete = e => e.sets.every(s => s.done);
 function openCard(s, entry, i) {
-  const u = unit(), last = L.exerciseHistory(store.state, entry.ex).at(-1), tip = L.suggestion(last, entry.target, u);
   const cur = setAt ?? entry.sets.findIndex(x => !x.done), set = entry.sets[cur];
+  if (set && draft?.set !== set) draft = { set, u: set.u, w: set.w == null ? null : L.round1(set.w), r: set.r, typed: false };
+  const u = set ? draft.u : unitOf(entry.ex), last = L.exerciseHistory(store.state, entry.ex, u).at(-1), tip = L.suggestion(last, entry.target, u);
   const rows = entry.sets.map((x, k) => k === cur ? null : h(x.done ? 'button' : 'div', { className: 'setrow' + (x.done ? ' done' : ''), ariaLabel: x.done ? `Edit set ${k + 1}, ${setText(x)}` : null, onclick: x.done ? () => { setAt = k; nav.render(); } : null },
     h('span', {}, `Set ${k + 1}`), h('b', {}, x.done ? setText(x) : '–'), x.done ? icon('check') : h('span')));
   let panel = null;
   if (set) {
-    const was = set.w;
-    let w = set.w == null ? null : inUnit(set), r = set.r ?? last?.sets[cur]?.r ?? entry.target.min;
-    const weight = stepper(`Weight (${u})`, w, v => L.stepFor(v, u), L.parseNum, v => { w = v; });
-    const reps = stepper('Reps', r, 1, L.parseReps, v => { r = v; }, { min: 1 });
+    const was = { w: set.w, u: set.u }, d = draft;
+    if (!d.ready) { d.r ??= last?.sets[cur]?.r ?? entry.target.min; d.ready = true; }
+    // A number you typed (or already logged) keeps its value and only changes unit; a suggested one is converted.
+    const switchTo = k => { if (k === d.u) return; d.u = k; if (!d.typed && !set.done && set.w != null) d.w = L.round1(L.convert(set.w, set.u, k)); nav.render(); };
+    const units = h('div', { className: 'seg small', role: 'group', ariaLabel: 'Weight unit' }, ['lb', 'kg'].map(k => h('button', { className: k === u ? 'on' : '', 'aria-pressed': String(k === u), onclick: () => switchTo(k) }, k)));
+    const weight = stepper(`Weight (${u})`, d.w, v => L.stepFor(v, u), L.parseNum, v => { d.w = v; d.typed = v != null; }, { extra: units });
+    const reps = stepper('Reps', d.r, 1, L.parseReps, v => { d.r = v; }, { min: 1 });
     panel = h('div', { className: 'panel' }, h('p', { className: 'over' }, `Set ${cur + 1} of ${entry.sets.length}`),
-      tip.kind === 'up' && !set.done && w !== tip.w && h('button', { className: 'chip', onclick: e => { weight.set(tip.w); e.currentTarget.remove(); } }, icon('up'), `Try ${L.fmt(tip.w)} ${u}`),
+      tip.kind === 'up' && !set.done && d.w !== tip.w && h('button', { className: 'chip', onclick: e => { weight.set(tip.w); e.currentTarget.remove(); } }, icon('up'), `Try ${L.fmt(tip.w)} ${u}`),
       h('div', { className: 'steppers' }, weight.el, reps.el),
       h('button', { className: 'primary big', id: 'log', onclick: () => {
+        const { w, r } = d;
         if (w == null || r == null) return toast(w == null ? 'Enter the weight. Use 0 for bodyweight.' : 'Enter the reps.');
         if (Date.now() - loggedAt < 500) return;
         loggedAt = Date.now();
         const editing = set.done;
         Object.assign(set, { w, u, r, done: true });
         // Later sets follow this weight unless they were planned differently.
-        entry.sets.slice(cur + 1).forEach(n => { if (!n.done && (n.w == null || n.w === was)) Object.assign(n, { w, u }); });
-        setAt = null; s.updatedAt = Date.now();
+        entry.sets.slice(cur + 1).forEach(n => {
+          if (n.done) return;
+          if (n.w == null || (n.w === was.w && n.u === was.u)) Object.assign(n, { w, u });
+          else if (n.u !== u) Object.assign(n, { w: L.round1(L.convert(n.w, n.u, u)), u });
+        });
+        setAt = draft = null; s.updatedAt = Date.now();
         const left = s.entries.some(e => !complete(e));
         const moved = complete(entry) && !editing;
         if (moved) { const k = s.entries.findIndex((e, j) => j > i && !complete(e)); at = k >= 0 ? k : s.entries.findIndex(e => !complete(e)); }
@@ -102,7 +112,7 @@ function openCard(s, entry, i) {
   const resize = fn => { fn(); setAt = null; s.updatedAt = Date.now(); save(); nav.render(); };
   return h('section', { className: 'exercise open' },
     h('h2', {}, nameOf(entry.ex)),
-    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps`, last && ` · Last ${last.sets.map(x => `${L.fmt(x.w)} × ${x.r}`).join(', ')}`),
+    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps`, last && ` · Last ${last.sets.map(x => setText(x.raw)).join(', ')}`),
     tip.kind === 'hold' && h('p', { className: 'sub' }, tip.text),
     before, panel, after,
     h('div', { className: 'quiet' },
