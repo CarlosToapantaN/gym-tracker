@@ -67,6 +67,17 @@ test('day rotation ignores deleted sessions', () => {
   s.sessions.b = sess('b', 2, 'x', [[1, 8]], 'upper-2'); assert.equal(L.nextDay(s).id, 'upper-1');
   s.sessions.b = { id: 'b', deleted: true, updatedAt: 3 }; assert.equal(L.nextDay(s).id, 'lower');
 });
+test('each training weekday has its own workout, whatever was done before', () => {
+  const at = d => new Date(2027, 0, d, 9).getTime(), s = L.defaultState(); // Jan 4 2027 is a Monday
+  const up = d => { const n = L.nextTraining(s, at(d)); return n.cardio ? '4x4' : L.nextDay(s, n.t).id; };
+  const week = () => [4, 5, 6, 7, 8, 9, 10].map(up);
+  const mwf = ['upper-1', 'lower', 'lower', 'upper-2', 'upper-2', '4x4', '4x4'];
+  assert.deepEqual(week(), mwf);
+  s.sessions.a = sess('a', at(1), 'x', [[1, 8]], 'upper-1'); assert.deepEqual(week(), mwf);
+  s.settings.days = [2, 4, 6];
+  assert.deepEqual(week(), ['4x4', 'upper-1', 'lower', 'lower', 'upper-2', 'upper-2', '4x4']);
+  s.routine.days.pop(); assert.equal(up(5), 'lower'); // two days for three slots: rotate after upper-1
+});
 test('new session prefills weight but never reps', () => {
   const s = withS(sess('a', 1, 'chest-press', [[100, 10], [95, 8]]));
   const n = L.startSession(s, s.routine.days[2]);

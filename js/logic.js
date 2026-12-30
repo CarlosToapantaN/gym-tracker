@@ -183,9 +183,13 @@ export function suggestion(last, target, unit) {
 }
 export const fmt = n => round1(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
-export function nextDay(state) {
-  const days = state.routine.days;
+// Each training weekday has its own workout: the first one gets the first day of the routine, and so on.
+// If the routine has more or fewer days than the week has slots, they rotate after the last one done.
+export function nextDay(state, t = null) {
+  const days = state.routine.days, slots = [...state.settings.days].sort((a, b) => a - b);
   if (!days.length) return null;
+  const slot = t == null ? -1 : slots.indexOf(new Date(t).getDay());
+  if (slot >= 0 && slots.length === days.length) return days[slot];
   const last = finished(state).filter(s => days.some(d => d.id === s.dayId)).at(-1);
   return last ? days[(days.findIndex(d => d.id === last.dayId) + 1) % days.length] : days[0];
 }

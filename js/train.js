@@ -49,7 +49,7 @@ const cardioHero = (state, label) => h('section', { className: 'hero' }, h('p', 
   h('button', { className: 'primary big', onclick: () => start(L.startCardio(state)) }, `Start ${L.CARDIO_NAME}`));
 function home() {
   const { state } = store, days = state.routine.days, up = L.nextTraining(state);
-  const next = up?.cardio || !days.length ? L.CARDIO : L.nextDay(state).id;
+  const next = up?.cardio || !days.length ? L.CARDIO : L.nextDay(state, up?.t).id;
   const id = picked === L.CARDIO || days.some(d => d.id === picked) ? picked : next;
   const label = id === next && up?.cardio === (id === L.CARDIO) ? when(up) : id === next ? 'Up next' : 'You picked';
   const done = L.finished(state), other = (key, name, detail) => key !== id && h('button', { className: 'line', onclick: () => { picked = key; nav.render(); scrollTo(0, 0); } },
