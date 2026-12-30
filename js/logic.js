@@ -2,6 +2,23 @@
 export const KG_PER_LB = 0.45359237;
 const DAY = 86400000;
 
+export const ROUTINE_REV = 2;
+
+// Warm-up sets: [share of the day's working weight, label, reps]. Never logged or counted.
+const FULL = [[0.5, '50%', '8'], [0.7, '70%', '4'], [0.875, '85–90%', '1–2']], MINIMAL = [[0.6, '60%', '6']];
+export const WARMUPS = {
+  min: { name: 'Minimal', sets: MINIMAL }, 'min-opt': { name: 'Minimal, optional', sets: MINIMAL, optional: true },
+  short: { name: 'Short', sets: [[0.6, '60%', '5'], [0.8, '80%', '2–3']] },
+  full: { name: 'Full', sets: FULL }, 'full-bw': { name: 'Full, first set without weight', sets: [[0, 'No weight', '8'], ...FULL.slice(1)] },
+};
+export function warmup(kind, w, unit) {
+  return (WARMUPS[kind]?.sets ?? []).map(([share, label, reps]) => {
+    const x = w * share, step = stepFor(x, unit);
+    return { label, reps, w: share && w ? Math.round(x / step) * step : null };
+  });
+}
+export const restText = s => (s < 120 ? `${s} s` : `${s / 60} min`);
+
 export function defaultRoutine() {
   const names = {
     'chest-press': 'Machine Chest Press', 'chest-flyes': 'Machine Chest Flyes',
@@ -9,17 +26,33 @@ export function defaultRoutine() {
     'reverse-curl': 'Reverse-Grip Biceps Curl', 'leg-ext': 'Leg Extensions',
     'leg-curl': 'Leg Curls', 'split-squat': 'Bulgarian Split Squat', 'calf-raise': 'Calf Raise',
     'lateral-raise': 'Cable Lateral Raise', 'seated-row': 'Seated Row',
-    'triceps-ext': 'Overhead Triceps Extension', 'biceps-curl': 'Biceps Curl',
+    'triceps-ext': 'Overhead Triceps Extension', 'biceps-curl': 'Biceps Curl', 'skull-crushers': 'Skull Crushers',
   };
-  const ex = (...ids) => ids.map(id => ({ ex: id, sets: 2, min: 8, max: 10 }));
+  // sets, warm-up (see WARMUPS), rest in seconds between working sets
+  const ex = (id, sets, warm, rest, more) => ({ ex: id, sets, min: 8, max: 10, rest, ...(warm && { warm }), ...more });
   return {
-    updatedAt: 0, names,
+    updatedAt: 0, rev: ROUTINE_REV, names,
     days: [
-      { id: 'upper-1', name: 'Upper #1', exercises: ex('chest-press', 'chest-flyes', 'rear-delt', 'lat-pulldown', 'reverse-curl') },
-      { id: 'lower', name: 'Lower', exercises: ex('leg-ext', 'leg-curl', 'split-squat', 'calf-raise') },
-      { id: 'upper-2', name: 'Upper #2', exercises: ex('chest-press', 'chest-flyes', 'lateral-raise', 'seated-row', 'triceps-ext', 'biceps-curl') },
+      { id: 'upper-1', name: 'Upper #1', exercises: [
+        ex('chest-press', 3, 'full', 180), ex('lat-pulldown', 3, 'short', 180), ex('seated-row', 2, 'min-opt', 180), ex('chest-flyes', 2, 'min', 90),
+        ex('lateral-raise', 3, 'min', 90), ex('rear-delt', 2, null, 90), ex('reverse-curl', 2, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
+      { id: 'lower', name: 'Lower + Shoulders & Triceps', exercises: [
+        ex('split-squat', 2, 'full-bw', 180, { each: true }), ex('leg-curl', 2, 'short', 90), ex('leg-ext', 2, 'min', 90), ex('calf-raise', 2, 'min', 90),
+        ex('lateral-raise', 3, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
+      { id: 'upper-2', name: 'Upper #2', exercises: [
+        ex('seated-row', 3, 'full', 180), ex('chest-press', 3, 'full', 180), ex('lat-pulldown', 2, 'min-opt', 180), ex('chest-flyes', 2, 'min', 90),
+        ex('lateral-raise', 3, 'min', 90), ex('rear-delt', 2, null, 90), ex('biceps-curl', 2, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
     ],
   };
+}
+// Installed copies hold the routine they started with. A lower `rev` is replaced once by the current plan;
+// exercise ids and names are kept, so all history carries on.
+function upgradeRoutine(old) {
+  const plan = defaultRoutine(), key = n => n.toLowerCase().trim().replace(/s$/, ''), id = {};
+  for (const [k, n] of Object.entries(plan.names)) id[k] = k in old.names ? k : Object.keys(old.names).find(o => key(old.names[o]) === key(n)) ?? k;
+  const names = { ...old.names };
+  for (const k in plan.names) names[id[k]] ??= plan.names[k];
+  return { ...plan, names, updatedAt: Math.max(1, old.updatedAt), days: plan.days.map(d => ({ ...d, exercises: d.exercises.map(x => ({ ...x, ex: id[x.ex] })) })) };
 }
 export const defaultState = () => ({
   v: 1, settings: { unit: 'lb', timer: 0, days: [1, 3, 5], maxHR: null, speed: 'mph', updatedAt: 0 },
@@ -151,7 +184,7 @@ export function startSession(state, day, now = Date.now()) {
     entries: day.exercises.map(x => {
       const last = exerciseHistory(state, x.ex).at(-1), unit = exerciseUnit(state, x.ex);
       return {
-        ex: x.ex, target: { sets: x.sets, min: x.min, max: x.max },
+        ex: x.ex, target: cleanTarget(x),
         sets: Array.from({ length: x.sets }, (_, i) => {
           const p = last && (last.sets[i] ?? last.sets.at(-1));
           return { w: p ? round1(p.raw.w) : null, u: p ? p.raw.u : unit, r: null, done: false };
@@ -268,7 +301,8 @@ const str = (x, d = '') => (typeof x === 'string' ? x.slice(0, 200) : d);
 const int = (x, lo, hi, d) => (Number.isInteger(x) && x >= lo && x <= hi ? x : d);
 const cleanTarget = t => {
   const min = int(t?.min, 1, 200, 8);
-  return { sets: int(t?.sets, 1, 20, 2), min, max: Math.max(min, int(t?.max, 1, 200, 10)) };
+  return { sets: int(t?.sets, 1, 20, 2), min, max: Math.max(min, int(t?.max, 1, 200, 10)),
+    ...(int(t?.rest, 1, 900, 0) && { rest: t.rest }), ...(Object.hasOwn(WARMUPS, t?.warm ?? '') && { warm: t.warm }), ...(t?.each === true && { each: true }) };
 };
 const cleanDays = d => {
   const v = Array.isArray(d) ? [...new Set(d.filter(x => Number.isInteger(x) && x >= 0 && x <= 6))].sort() : [];
@@ -310,18 +344,19 @@ export function clean(raw) {
   }
   const names = {};
   for (const [k, v] of Object.entries(raw.routine.names ?? {})) names[k] = str(v, 'Exercise');
+  const routine = {
+    updatedAt: num(raw.routine.updatedAt), rev: ROUTINE_REV, names,
+    days: raw.routine.days.filter(d => typeof d?.id === 'string' && Array.isArray(d.exercises)).map(d => ({
+      id: d.id, name: str(d.name, 'Day'),
+      exercises: d.exercises.filter(e => typeof e?.ex === 'string').map(e => ({ ex: e.ex, ...cleanTarget(e) })),
+    })),
+  };
   return {
     v: 1,
     settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0),
       days: cleanDays(raw.settings?.days) ?? [1, 3, 5],
       maxHR: int(raw.settings?.maxHR, 100, 230, null), speed: raw.settings?.speed === 'km/h' ? 'km/h' : 'mph', updatedAt: num(raw.settings?.updatedAt) },
-    routine: {
-      updatedAt: num(raw.routine.updatedAt), names,
-      days: raw.routine.days.filter(d => typeof d?.id === 'string' && Array.isArray(d.exercises)).map(d => ({
-        id: d.id, name: str(d.name, 'Day'),
-        exercises: d.exercises.filter(e => typeof e?.ex === 'string').map(e => ({ ex: e.ex, ...cleanTarget(e) })),
-      })),
-    },
+    routine: num(raw.routine.rev) < ROUTINE_REV ? upgradeRoutine(routine) : routine,
     sessions,
     active: raw.active ? cleanSession(raw.active, str(raw.active.id) || newId()) : null,
   };

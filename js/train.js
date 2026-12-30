@@ -39,7 +39,7 @@ function lifting(state, day, label) {
   const goal = x => {
     const last = L.exerciseHistory(state, x.ex).at(-1), u = unitOf(x.ex), tip = L.suggestion(last, x, u);
     if (!last) return h('span', { className: 'goal' }, `${x.sets} × ${x.min}–${x.max}`);
-    return h('span', { className: 'goal' + (tip.kind === 'up' ? ' up' : '') }, tip.kind === 'up' && icon('up'), `${L.fmt(tip.w ?? last.top)} ${u}`);
+    return h('span', { className: 'goal' + (tip.kind === 'up' ? ' up' : '') }, tip.kind === 'up' && icon('up'), `${x.sets} × ${L.fmt(tip.w ?? last.top)} ${u}`);
   };
   return h('section', { className: 'hero' }, h('p', { className: 'over' }, label), h('h2', {}, day.name),
     h('ul', { className: 'plan' }, day.exercises.map(x => h('li', {}, h('span', {}, nameOf(x.ex)), goal(x)))),
@@ -59,7 +59,7 @@ function home() {
     id === L.CARDIO ? cardioHero(state, label) : lifting(state, days.find(d => d.id === id), label),
     !days.length && h('button', { className: 'big', onclick: () => nav.go('settings/routine') }, 'Add a lifting day'),
     days.length > 0 && [h('h3', { className: 'label' }, 'Train something else'),
-      h('div', { className: 'group' }, days.map(d => other(d.id, d.name, plural(d.exercises.length, 'exercise'))), other(L.CARDIO, L.CARDIO_NAME, '4 × 4 min intervals'))],
+      h('div', { className: 'group' }, days.map(d => other(d.id, d.name, `${plural(d.exercises.length, 'exercise')}, ${plural(d.exercises.reduce((a, x) => a + x.sets, 0), 'set')}`)), other(L.CARDIO, L.CARDIO_NAME, '4 × 4 min intervals'))],
   ];
 }
 
@@ -72,6 +72,13 @@ function openCard(s, entry, i) {
   const u = set ? draft.u : unitOf(entry.ex), last = L.exerciseHistory(store.state, entry.ex, u).at(-1), tip = L.suggestion(last, entry.target, u);
   const rows = entry.sets.map((x, k) => k === cur ? null : h(x.done ? 'button' : 'div', { className: 'setrow' + (x.done ? ' done' : ''), ariaLabel: x.done ? `Edit set ${k + 1}, ${setText(x)}` : null, onclick: x.done ? () => { setAt = k; nav.render(); } : null },
     h('span', {}, `Set ${k + 1}`), h('b', {}, x.done ? setText(x) : '–'), x.done ? icon('check') : h('span')));
+  // Warm-up sets follow the weight on screen and disappear once the first set is logged.
+  const { warm, rest, each } = entry.target, warmRow = h('div', { className: 'warmsets' });
+  const drawWarm = () => warmRow.replaceChildren(...L.warmup(warm, draft?.w, u).map(x => h('div', {}, h('b', {}, x.w ? `${L.fmt(x.w)} ${u}` : x.label), h('small', {}, `${x.w ? `${x.label} ` : ''}× ${x.reps}`))));
+  const warming = warm && set && !entry.sets.some(x => x.done) && h('div', { className: 'warm' },
+    h('p', { className: 'over' }, `Warm-up${L.WARMUPS[warm].optional ? ' (optional)' : ''}`), warmRow,
+    h('small', {}, `${L.WARMUPS[warm].sets.length > 1 ? 'Rest 30–60 s between these and at' : 'Rest at'} least 90 s before set 1.`));
+  if (warming) drawWarm();
   let panel = null;
   if (set) {
     const was = { w: set.w, u: set.u }, d = draft;
@@ -79,7 +86,7 @@ function openCard(s, entry, i) {
     // A number you typed (or already logged) keeps its value and only changes unit; a suggested one is converted.
     const switchTo = k => { if (k === d.u) return; d.u = k; if (!d.typed && !set.done && set.w != null) d.w = L.round1(L.convert(set.w, set.u, k)); nav.render(); };
     const units = h('div', { className: 'seg small', role: 'group', ariaLabel: 'Weight unit' }, ['lb', 'kg'].map(k => h('button', { className: k === u ? 'on' : '', 'aria-pressed': String(k === u), onclick: () => switchTo(k) }, k)));
-    const weight = stepper(`Weight (${u})`, d.w, v => L.stepFor(v, u), L.parseNum, v => { d.w = v; d.typed = v != null; }, { extra: units });
+    const weight = stepper(`Weight (${u})`, d.w, v => L.stepFor(v, u), L.parseNum, v => { d.w = v; d.typed = v != null; drawWarm(); }, { extra: units });
     const reps = stepper('Reps', d.r, 1, L.parseReps, v => { d.r = v; }, { min: 1 });
     panel = h('div', { className: 'panel' }, h('p', { className: 'over' }, `Set ${cur + 1} of ${entry.sets.length}`),
       tip.kind === 'up' && !set.done && d.w !== tip.w && h('button', { className: 'chip', onclick: e => { weight.set(tip.w); e.currentTarget.remove(); } }, icon('up'), `Try ${L.fmt(tip.w)} ${u}`),
@@ -102,7 +109,7 @@ function openCard(s, entry, i) {
         const moved = complete(entry) && !editing;
         if (moved) { const k = s.entries.findIndex((e, j) => j > i && !complete(e)); at = k >= 0 ? k : s.entries.findIndex(e => !complete(e)); }
         save();
-        if (!editing) { if (left) startRest(); else stopRest(); }
+        if (!editing) { if (left) startRest(entry.target.rest); else stopRest(); }
         nav.render();
         if (moved) document.querySelector(at >= 0 ? '.exercise.open' : '#finish')?.scrollIntoView({ block: 'center' });
         document.getElementById(at >= 0 ? 'log' : 'finish')?.focus({ preventScroll: true });
@@ -112,9 +119,9 @@ function openCard(s, entry, i) {
   const resize = fn => { fn(); setAt = null; s.updatedAt = Date.now(); save(); nav.render(); };
   return h('section', { className: 'exercise open' },
     h('h2', {}, nameOf(entry.ex)),
-    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps`, last && ` · Last ${last.sets.map(x => setText(x.raw)).join(', ')}`),
+    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps${each ? ' per leg' : ''}`, rest && ` · Rest ${L.restText(rest)}`, last && ` · Last ${last.sets.map(x => setText(x.raw)).join(', ')}`),
     tip.kind === 'hold' && h('p', { className: 'sub' }, tip.text),
-    before, panel, after,
+    warming, before, panel, after,
     h('div', { className: 'quiet' },
       h('button', { onclick: () => resize(() => { const p = entry.sets.at(-1); entry.sets.push({ w: p.w, u: p.u, r: null, done: false }); }) }, 'Add set'),
       entry.sets.length > 1 && !entry.sets.at(-1).done && h('button', { onclick: () => resize(() => entry.sets.pop()) }, 'Remove set')));

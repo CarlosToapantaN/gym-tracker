@@ -9,7 +9,14 @@ function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)
 function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return L.defaultState();
-  try { return L.clean(JSON.parse(raw)); } catch {
+  try {
+    const old = JSON.parse(raw), state = L.clean(old);
+    if ((old.routine.rev ?? 1) < L.ROUTINE_REV) { // the plan is about to be replaced: keep the data as it was
+      localStorage.setItem(`${KEY}-before-rev${L.ROUTINE_REV}`, raw);
+      localStorage.setItem(KEY, JSON.stringify(state));
+    }
+    return state;
+  } catch {
     localStorage.setItem(KEY + '-damaged', raw); // never overwrite unreadable data silently
     return L.defaultState();
   }

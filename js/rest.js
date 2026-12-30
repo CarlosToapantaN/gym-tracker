@@ -13,10 +13,10 @@ function beep() {
     o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.12);
   }
 }
-export async function startRest() {
+export async function startRest(seconds) {
   if (!store.state.settings.timer) return;
   primeSound();
-  total = store.state.settings.timer * 1000; end = Date.now() + total;
+  total = (seconds || store.state.settings.timer) * 1000; end = Date.now() + total;
   clearInterval(tick); tick = setInterval(draw, 250); draw();
   try { lock ??= await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } catch { /* optional */ }
 }

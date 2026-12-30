@@ -10,14 +10,15 @@ const sess = (id, t, ex, sets, dayId = 'upper-1', u = 'lb') => ({
 const withS = (...ss) => { const s = L.defaultState(); ss.forEach(x => { s.sessions[x.id] = x; }); return s; };
 const T = { sets: 2, min: 8, max: 10 };
 
-test('routine matches the sheet', () => {
-  const r = L.defaultRoutine();
-  const n = r.days.map(d => d.exercises.map(e => r.names[e.ex]));
-  assert.deepEqual(n[0], ['Machine Chest Press', 'Machine Chest Flyes', 'Rear Delt Machine', 'Lat Pulldown', 'Reverse-Grip Biceps Curl']);
-  assert.deepEqual(n[1], ['Leg Extensions', 'Leg Curls', 'Bulgarian Split Squat', 'Calf Raise']);
-  assert.deepEqual(n[2], ['Machine Chest Press', 'Machine Chest Flyes', 'Cable Lateral Raise', 'Seated Row', 'Overhead Triceps Extension', 'Biceps Curl']);
-  assert.ok(r.days.flatMap(d => d.exercises).every(e => e.sets === 2 && e.min === 8 && e.max === 10));
-  assert.equal(L.defaultState().settings.unit, 'lb');
+test('routine matches the document', () => {
+  const r = L.defaultRoutine(), day = i => r.days[i].exercises.map(e => [r.names[e.ex], e.sets, e.warm ?? 'none', e.rest]);
+  const tail = (curl) => [['Machine Chest Flyes', 2, 'min', 90], ['Cable Lateral Raise', 3, 'min', 90], ['Rear Delt Machine', 2, 'none', 90], [curl, 2, 'min', 90], ['Skull Crushers', 2, 'short', 90]];
+  assert.deepEqual(day(0), [['Machine Chest Press', 3, 'full', 180], ['Lat Pulldown', 3, 'short', 180], ['Seated Row', 2, 'min-opt', 180], ...tail('Reverse-Grip Biceps Curl')]);
+  assert.deepEqual(day(1), [['Bulgarian Split Squat', 2, 'full-bw', 180], ['Leg Curls', 2, 'short', 90], ['Leg Extensions', 2, 'min', 90], ['Calf Raise', 2, 'min', 90], ['Cable Lateral Raise', 3, 'min', 90], ['Skull Crushers', 2, 'short', 90]]);
+  assert.deepEqual(day(2), [['Seated Row', 3, 'full', 180], ['Machine Chest Press', 3, 'full', 180], ['Lat Pulldown', 2, 'min-opt', 180], ...tail('Biceps Curl')]);
+  assert.deepEqual(r.days.map(d => d.exercises.reduce((a, e) => a + e.sets, 0)), [19, 13, 19]);
+  assert.ok(r.days.flatMap(d => d.exercises).every(e => e.min === 8 && e.max === 10));
+  assert.ok(r.days[1].exercises[0].each); assert.equal(L.defaultState().settings.unit, 'lb');
 });
 test('number parsing', () => {
   assert.equal(L.parseNum('12,5'), 12.5); assert.equal(L.parseNum('0'), 0);
@@ -59,7 +60,7 @@ test('day rotation ignores deleted sessions', () => {
 test('new session prefills weight but never reps', () => {
   const s = withS(sess('a', 1, 'chest-press', [[100, 10], [95, 8]]));
   const n = L.startSession(s, s.routine.days[2]);
-  assert.deepEqual(n.entries[0].sets.map(x => [x.w, x.r]), [[100, null], [95, null]]);
+  assert.deepEqual(n.entries[1].sets.map(x => [x.w, x.r]), [[100, null], [95, null], [95, null]]);
   assert.equal(n.entries[2].sets[0].w, null);
 });
 test('weeks', () => {
@@ -204,7 +205,7 @@ test('each exercise keeps its own unit; lb and kg mix in one workout', () => {
   const s = withS(sess('a', 1, 'chest-press', [[100, 10], [100, 10]]), sess('b', 2, 'chest-flyes', [[20, 10], [20, 10]], 'upper-1', 'kg'));
   assert.deepEqual([L.exerciseUnit(s, 'chest-press'), L.exerciseUnit(s, 'chest-flyes'), L.exerciseUnit(s, 'rear-delt')], ['lb', 'kg', 'lb']);
   const n = L.startSession(s, s.routine.days[0]);
-  assert.deepEqual(n.entries.slice(0, 3).map(e => [e.sets[0].w, e.sets[0].u]), [[100, 'lb'], [20, 'kg'], [null, 'lb']]);
+  assert.deepEqual(['chest-press', 'chest-flyes', 'rear-delt'].map(k => n.entries.find(e => e.ex === k)).map(e => [e.sets[0].w, e.sets[0].u]), [[100, 'lb'], [20, 'kg'], [null, 'lb']]);
   s.settings.unit = 'kg'; assert.equal(L.exerciseUnit(s, 'chest-press'), 'lb'); assert.equal(L.exerciseUnit(s, 'rear-delt'), 'kg');
 });
 test('changing unit on an exercise converts its history, not the log', () => {
@@ -217,4 +218,31 @@ test('changing unit on an exercise converts its history, not the log', () => {
 });
 test('one more rep on a very light weight is still a record', () => {
   const s = withS(sess('a', 1, 'x', [[5, 9]]), sess('b', 2, 'x', [[5, 10]])); assert.deepEqual(L.sessionPRs(s, 'b'), ['x']);
+});
+
+const oldRoutine = (updatedAt = 0) => ({ updatedAt, names: { 'chest-press': 'My Press', 'triceps-ext': 'Overhead Triceps Extension', abc: 'skull crusher' },
+  days: [{ id: 'upper-1', name: 'Upper #1', exercises: [{ ex: 'chest-press', sets: 2, min: 8, max: 10 }] }] });
+test('an installed copy moves to the new routine once and keeps its history', () => {
+  const old = withS(sess('a', 1, 'chest-press', [[100, 8]]), sess('b', 2, 'triceps-ext', [[30, 8]]), sess('c', 3, 'abc', [[40, 8]])); old.routine = oldRoutine(50);
+  const s = L.clean(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(s.routine.days.map(d => d.exercises.length), [8, 6, 8]); assert.deepEqual(s.sessions, old.sessions);
+  assert.equal(s.routine.names['chest-press'], 'My Press'); assert.equal(s.routine.names['triceps-ext'], 'Overhead Triceps Extension');
+  assert.equal(s.routine.days[0].exercises.at(-1).ex, 'abc');           // added by hand before: same exercise, same history
+  s.routine.days[0].exercises.pop(); s.routine.updatedAt = 99;
+  assert.equal(L.clean(JSON.parse(JSON.stringify(s))).routine.days[0].exercises.length, 7); // later edits are not undone
+});
+test('a device still on the old routine cannot bring it back through sync', async () => {
+  const g = fakeGitHub(), old = L.defaultState(); old.routine = oldRoutine(50); await syncOnce(() => old, cfg, g.fetch);
+  const phone = L.clean(JSON.parse(JSON.stringify(old))); phone.routine.days[0].name = 'Edited'; phone.routine.updatedAt = 60;
+  const m = await syncOnce(() => phone, cfg, g.fetch);
+  assert.equal(m.routine.days[0].name, 'Edited'); assert.equal(m.routine.days[1].exercises.length, 6);
+});
+test('warm-up sets come from the weight of the day', () => {
+  const w = (...a) => L.warmup(...a).map(x => [x.w, x.reps]);
+  assert.deepEqual(w('full', 155, 'lb'), [[80, '8'], [110, '4'], [135, '1–2']]);
+  assert.deepEqual(w('short', 50, 'kg'), [[30, '5'], [40, '2–3']]);
+  assert.deepEqual(w('full-bw', 40, 'lb')[0], [null, '8']); assert.deepEqual(w('min', null, 'lb'), [[null, '6']]); assert.deepEqual(w(undefined, 100, 'lb'), []);
+  const n = L.startSession(L.defaultState(), L.defaultRoutine().days[0]);
+  assert.deepEqual(n.entries[0].target, { sets: 3, min: 8, max: 10, rest: 180, warm: 'full' }); assert.equal(n.entries.flatMap(e => e.sets).length, 19);
+  assert.deepEqual([L.restText(90), L.restText(180)], ['90 s', '3 min']);
 });

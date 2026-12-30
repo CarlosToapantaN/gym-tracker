@@ -19,8 +19,10 @@ export function settings([page]) {
       }))),
       h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Units'), h('small', {}, 'For totals and new exercises. Each exercise remembers its own')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Units' }, ['lb', 'kg'].map(k =>
         h('button', { className: unit() === k ? 'on' : '', 'aria-pressed': String(unit() === k), onclick: () => change({ unit: k }) }, k)))),
-      h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Rest timer'), h('small', {}, 'Optional. Starts after each logged set')), h('select', { onchange: e => change({ timer: +e.target.value }) },
-        [[0, 'Off'], [60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']].map(([v, t]) => h('option', { value: v, selected: v === state.settings.timer }, t))))),
+      h('div', { className: 'line' }, h('span', {}, h('b', {}, 'Rest timer'), h('small', {}, 'Optional. Counts down the rest set for each exercise')), h('div', { className: 'seg small', role: 'group', ariaLabel: 'Rest timer' }, [[0, 'Off'], [120, 'On']].map(([v, t]) => {
+        const on = !v === !state.settings.timer;
+        return h('button', { className: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => change({ timer: v }) }, t);
+      })))),
     label('Norwegian 4x4'), h('div', { className: 'group' },
       h('label', { className: 'line' }, h('span', {}, h('b', {}, 'Max heart rate'), h('small', {}, 'Optional. Shows your target zone in bpm')), h('input', { className: 'short', inputMode: 'numeric', autocomplete: 'off', placeholder: 'bpm', value: state.settings.maxHR ?? '', onchange: e => {
         const t = e.target.value.trim(), n = L.parseHR(t);
@@ -96,6 +98,8 @@ function routine() {
     if (k === 'max' && x.min > n) x.min = n;
     touch();
   } }));
+  const pick = (x, k, label, options, parse) => h('label', {}, label, h('select', { onchange: e => { if (e.target.value) x[k] = parse(e.target.value); else delete x[k]; touch(); } },
+    options.map(([v, t]) => h('option', { value: v, selected: v === (x[k] ?? (k === 'rest' ? 90 : '')) }, t))));
   return [h('button', { className: 'back', onclick: () => { open = null; nav.go('settings'); } }, icon('back'), 'Settings'), h('h1', {}, 'Routine'),
     r.days.map((d, di) => {
       const add = h('input', { placeholder: 'Add an exercise', ariaLabel: `Add an exercise to ${d.name}`, maxLength: 80, list: 'names' });
@@ -105,7 +109,7 @@ function routine() {
         // Same name = same exercise, so its history continues.
         const id = Object.keys(r.names).find(k => r.names[k].toLowerCase() === v.toLowerCase()) ?? L.newId();
         if (d.exercises.some(e => e.ex === id)) return toast('That exercise is already in this day.');
-        r.names[id] ??= v; d.exercises.push({ ex: id, sets: 2, min: 8, max: 10 }); touch();
+        r.names[id] ??= v; d.exercises.push({ ex: id, sets: 2, min: 8, max: 10, rest: 90 }); touch();
       };
       add.onkeydown = e => { if (e.key === 'Enter') addIt(); };
       return h('section', { className: 'dayedit' },
@@ -117,6 +121,8 @@ function routine() {
           return [h('button', { className: 'line', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? null : key; nav.render(); } }, h('span', {}, h('b', {}, nameOf(x.ex))), h('span', { className: 'goal' }, `${x.sets} × ${x.min}–${x.max}`), icon(isOpen ? 'minus' : 'next')),
             isOpen && h('div', { className: 'inline' }, h('label', {}, 'Name', h('input', { value: nameOf(x.ex), maxLength: 80, onchange: e => { const v = e.target.value.trim(); if (v) r.names[x.ex] = v; touch(); } })),
               h('div', { className: 'three' }, field(x, 'sets', 'Sets'), field(x, 'min', 'Min reps'), field(x, 'max', 'Max reps')),
+              h('div', { className: 'two' }, pick(x, 'warm', 'Warm-up', [['', 'None'], ...Object.entries(L.WARMUPS).map(([k, w]) => [k, w.name])], v => v),
+                pick(x, 'rest', 'Rest', [...new Set([60, 90, 120, 150, 180, 240, x.rest ?? 90])].sort((a, b) => a - b).map(v => [v, L.restText(v)]), Number)),
               h('div', { className: 'bar' }, h('button', { disabled: i === 0, onclick: () => move(-1) }, icon('up'), 'Up'), h('button', { disabled: i === d.exercises.length - 1, onclick: () => move(1) }, icon('down'), 'Down'),
                 h('button', { className: 'text danger', onclick: () => { d.exercises.splice(i, 1); touch(); } }, 'Remove')))];
         }), h('div', { className: 'line add' }, add, h('button', { onclick: addIt }, 'Add'))));
