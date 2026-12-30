@@ -123,6 +123,7 @@ function routine() {
               h('div', { className: 'three' }, field(x, 'sets', 'Sets'), field(x, 'min', 'Min reps'), field(x, 'max', 'Max reps')),
               h('div', { className: 'two' }, pick(x, 'warm', 'Warm-up', [['', 'None'], ...Object.entries(L.WARMUPS).map(([k, w]) => [k, w.name])], v => v),
                 pick(x, 'rest', 'Rest', [...new Set([60, 90, 120, 150, 180, 240, x.rest ?? 90])].sort((a, b) => a - b).map(v => [v, L.restText(v)]), Number)),
+              pick(x, 'rir', 'Effort: reps left before failure', [['', 'Not set'], [0, '0–1'], [1, '1–2'], [2, '2–3']], Number),
               h('div', { className: 'bar' }, h('button', { disabled: i === 0, onclick: () => move(-1) }, icon('up'), 'Up'), h('button', { disabled: i === d.exercises.length - 1, onclick: () => move(1) }, icon('down'), 'Down'),
                 h('button', { className: 'text danger', onclick: () => { d.exercises.splice(i, 1); touch(); } }, 'Remove')))];
         }), h('div', { className: 'line add' }, add, h('button', { onclick: addIt }, 'Add'))));

@@ -73,7 +73,7 @@ function openCard(s, entry, i) {
   const rows = entry.sets.map((x, k) => k === cur ? null : h(x.done ? 'button' : 'div', { className: 'setrow' + (x.done ? ' done' : ''), ariaLabel: x.done ? `Edit set ${k + 1}, ${setText(x)}` : null, onclick: x.done ? () => { setAt = k; nav.render(); } : null },
     h('span', {}, `Set ${k + 1}`), h('b', {}, x.done ? setText(x) : '–'), x.done ? icon('check') : h('span')));
   // Warm-up sets follow the weight on screen and disappear once the first set is logged.
-  const { warm, rest, each } = entry.target, warmRow = h('div', { className: 'warmsets' });
+  const { warm, rest, each, rir } = entry.target, warmRow = h('div', { className: 'warmsets' });
   const drawWarm = () => warmRow.replaceChildren(...L.warmup(warm, draft?.w, u).map(x => h('div', {}, h('b', {}, x.w ? `${L.fmt(x.w)} ${u}` : x.label), h('small', {}, `${x.w ? `${x.label} ` : ''}× ${x.reps}`))));
   const warming = warm && set && !entry.sets.some(x => x.done) && h('div', { className: 'warm' },
     h('p', { className: 'over' }, `Warm-up${L.WARMUPS[warm].optional ? ' (optional)' : ''}`), warmRow,
@@ -119,7 +119,7 @@ function openCard(s, entry, i) {
   const resize = fn => { fn(); setAt = null; s.updatedAt = Date.now(); save(); nav.render(); };
   return h('section', { className: 'exercise open' },
     h('h2', {}, nameOf(entry.ex)),
-    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps${each ? ' per leg' : ''}`, rest && ` · Rest ${L.restText(rest)}`, last && ` · Last ${last.sets.map(x => setText(x.raw)).join(', ')}`),
+    h('p', { className: 'sub' }, `Goal ${entry.target.min}–${entry.target.max} reps${each ? ' per leg' : ''}`, rir != null && ` · ${L.rirText(rir)}`, rest && ` · Rest ${L.restText(rest)}`, last && ` · Last ${last.sets.map(x => setText(x.raw)).join(', ')}`),
     tip.kind === 'hold' && h('p', { className: 'sub' }, tip.text),
     warming, before, panel, after,
     h('div', { className: 'quiet' },

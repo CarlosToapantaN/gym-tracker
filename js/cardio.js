@@ -12,14 +12,14 @@ const roundText = (r, u) => [L.effort(r.v, u), r.g ? `${L.fmt(r.g)}%` : '', r.hr
 export function cardioPlan() {
   const last = L.lastCardio(store.state), row = (a, b) => h('li', {}, h('span', {}, a), h('span', { className: 'goal' }, b));
   return [h('ul', { className: 'plan' }, row('Warm-up', '10 min'), row('4 hard intervals', '4 min each'), row('Easy recovery between', '3 min each'), row('Cool-down', '5 min')),
-    h('p', { className: 'sub after' }, `Intervals at ${zone(0.85, 0.95)}.`, last && ` Last time: ${L.ACTS[last.act].name.toLowerCase()}, ${L.effort(last.v, last.u)}${last.hr ? `, ${last.hr} bpm` : ''}.`)];
+    h('p', { className: 'sub after' }, `Intervals at ${zone(0.9, 0.95)}.`, last && ` Last time: ${L.ACTS[last.act].name.toLowerCase()}, ${L.effort(last.v, last.u)}${last.hr ? `, ${last.hr} bpm` : ''}.`)];
 }
 
 export function cardioWorkout(s, { finish, discard, clock }) {
   const c = s.cardio, act = L.ACTS[c.act], done = c.rounds.filter(r => r.done).length;
   const cur = editing ?? c.rounds.findIndex(r => !r.done), set = c.rounds[cur];
   const last = L.cardioHistory(store.state, c.act).at(-1), tip = L.cardioTip(last, store.state.settings.maxHR);
-  const phase = done === 0 ? `Warm up for 10 minutes, then start interval 1 at ${zone(0.85, 0.95)}.`
+  const phase = done === 0 ? `Warm up for 10 minutes, then start interval 1 at ${zone(0.9, 0.95)}.`
     : done < c.rounds.length ? `Recover for 3 minutes at ${zone(0.6, 0.7)}, then start interval ${done + 1}.` : 'All intervals logged. Cool down for 5 minutes, then finish.';
   const rows = c.rounds.map((r, k) => k === cur ? panel() : h(r.done ? 'button' : 'div', { className: 'setrow' + (r.done ? ' done' : ''), ariaLabel: r.done ? `Edit interval ${k + 1}, ${roundText(r, c.u)}` : null, onclick: r.done ? () => { editing = k; nav.render(); } : null },
     h('span', {}, `Interval ${k + 1}`), h('b', {}, r.done ? roundText(r, c.u) : '–'), r.done ? icon('check') : h('span')));

@@ -2,7 +2,7 @@
 export const KG_PER_LB = 0.45359237;
 const DAY = 86400000;
 
-export const ROUTINE_REV = 2;
+export const ROUTINE_REV = 3;
 
 // Warm-up sets: [share of the day's working weight, label, reps]. Never logged or counted.
 const FULL = [[0.5, '50%', '8'], [0.7, '70%', '4'], [0.875, '85–90%', '1–2']], MINIMAL = [[0.6, '60%', '6']];
@@ -17,6 +17,7 @@ export function warmup(kind, w, unit) {
     return { label, reps, w: share && w ? Math.round(x / step) * step : null };
   });
 }
+export const rirText = r => `${r}–${r + 1} in reserve`;
 export const restText = s => (s < 120 ? `${s} s` : `${s / 60} min`);
 
 export function defaultRoutine() {
@@ -29,23 +30,36 @@ export function defaultRoutine() {
     'triceps-ext': 'Overhead Triceps Extension', 'biceps-curl': 'Biceps Curl', 'skull-crushers': 'Skull Crushers',
   };
   // sets, warm-up (see WARMUPS), rest in seconds between working sets
-  const ex = (id, sets, warm, rest, more) => ({ ex: id, sets, min: 8, max: 10, rest, ...(warm && { warm }), ...more });
+  // rir: fewest reps left in reserve. Compounds stop 1–2 short of failure, isolation work 0–1.
+  const HIGH = { min: 10, max: 15 }, COMPOUND = ['chest-press', 'lat-pulldown', 'seated-row', 'split-squat'];
+  const ex = (id, sets, warm, rest, more) => ({ ex: id, sets, min: 8, max: 10, rest, ...(warm && { warm }), rir: COMPOUND.includes(id) ? 1 : 0, ...more });
   return {
     updatedAt: 0, rev: ROUTINE_REV, names,
     days: [
       { id: 'upper-1', name: 'Upper #1', exercises: [
         ex('chest-press', 3, 'full', 180), ex('lat-pulldown', 3, 'short', 180), ex('seated-row', 2, 'min-opt', 180), ex('chest-flyes', 2, 'min', 90),
-        ex('lateral-raise', 3, 'min', 90), ex('rear-delt', 2, null, 90), ex('reverse-curl', 2, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
+        ex('lateral-raise', 3, 'min', 90, HIGH), ex('rear-delt', 2, null, 90, HIGH), ex('reverse-curl', 2, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
       { id: 'lower', name: 'Lower + Shoulders & Triceps', exercises: [
         ex('split-squat', 2, 'full-bw', 180, { each: true }), ex('leg-curl', 2, 'short', 90), ex('leg-ext', 2, 'min', 90), ex('calf-raise', 2, 'min', 90),
-        ex('lateral-raise', 3, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
+        ex('lateral-raise', 3, 'min', 90, HIGH), ex('skull-crushers', 2, 'short', 90)] },
       { id: 'upper-2', name: 'Upper #2', exercises: [
         ex('seated-row', 3, 'full', 180), ex('chest-press', 3, 'full', 180), ex('lat-pulldown', 2, 'min-opt', 180), ex('chest-flyes', 2, 'min', 90),
-        ex('lateral-raise', 3, 'min', 90), ex('rear-delt', 2, null, 90), ex('biceps-curl', 2, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
+        ex('lateral-raise', 3, 'min', 90, HIGH), ex('rear-delt', 2, null, 90, HIGH), ex('biceps-curl', 3, 'min', 90), ex('skull-crushers', 2, 'short', 90)] },
     ],
   };
 }
-// Installed copies hold the routine they started with. A lower `rev` is replaced once by the current plan;
+// Rev 2 -> 3 adjusts the plan in place, so exercises and values changed by hand stay as they are.
+function tuneRoutine(r) {
+  const rir = Object.fromEntries(defaultRoutine().days.flatMap(d => d.exercises.map(x => [x.ex, x.rir])));
+  const skull = Object.keys(r.names).find(k => /^skull ?crushers?$/i.test(r.names[k].trim()));
+  if (skull) rir[skull] = 0;
+  return { ...r, rev: ROUTINE_REV, updatedAt: Math.max(1, r.updatedAt), days: r.days.map(d => ({ ...d, exercises: d.exercises.map(x => ({ ex: x.ex, ...cleanTarget({ // same key order as everywhere: sync compares text
+    ...x, ...(x.rir == null && x.ex in rir && { rir: rir[x.ex] }),
+    ...(['lateral-raise', 'rear-delt'].includes(x.ex) && x.min === 8 && x.max === 10 && { min: 10, max: 15 }),
+    ...(d.id === 'upper-2' && x.ex === 'biceps-curl' && x.sets === 2 && { sets: 3 }),
+  }) })) })) };
+}
+// Installed copies hold the routine they started with. Rev 1 is replaced once by the current plan;
 // exercise ids and names are kept, so all history carries on.
 function upgradeRoutine(old) {
   const plan = defaultRoutine(), key = n => n.toLowerCase().trim().replace(/s$/, ''), id = {};
@@ -225,7 +239,7 @@ export const lastCardio = state => { const [act] = cardioActs(state); return act
 export function cardioTip(last, max) {
   if (!last?.hr || !max) return '';
   const p = last.hr / max;
-  if (p < 0.85) return 'Your heart rate stayed below the zone last time. Push a little harder.';
+  if (p < 0.9) return 'Your heart rate stayed below the zone last time. Push a little harder.';
   if (p > 0.95) return 'Your heart rate went above the zone last time. Ease off slightly.';
   return last.n >= 4 ? 'You finished every interval in the zone last time. Go slightly harder if it felt under control.' : 'Aim to complete all 4 intervals before going harder.';
 }
@@ -302,7 +316,7 @@ const int = (x, lo, hi, d) => (Number.isInteger(x) && x >= lo && x <= hi ? x : d
 const cleanTarget = t => {
   const min = int(t?.min, 1, 200, 8);
   return { sets: int(t?.sets, 1, 20, 2), min, max: Math.max(min, int(t?.max, 1, 200, 10)),
-    ...(int(t?.rest, 1, 900, 0) && { rest: t.rest }), ...(Object.hasOwn(WARMUPS, t?.warm ?? '') && { warm: t.warm }), ...(t?.each === true && { each: true }) };
+    ...(int(t?.rest, 1, 900, 0) && { rest: t.rest }), ...(Object.hasOwn(WARMUPS, t?.warm ?? '') && { warm: t.warm }), ...(int(t?.rir, 0, 4, null) != null && { rir: t.rir }), ...(t?.each === true && { each: true }) };
 };
 const cleanDays = d => {
   const v = Array.isArray(d) ? [...new Set(d.filter(x => Number.isInteger(x) && x >= 0 && x <= 6))].sort() : [];
@@ -356,7 +370,7 @@ export function clean(raw) {
     settings: { unit: raw.settings?.unit === 'kg' ? 'kg' : 'lb', timer: int(raw.settings?.timer, 0, 900, 0),
       days: cleanDays(raw.settings?.days) ?? [1, 3, 5],
       maxHR: int(raw.settings?.maxHR, 100, 230, null), speed: raw.settings?.speed === 'km/h' ? 'km/h' : 'mph', updatedAt: num(raw.settings?.updatedAt) },
-    routine: num(raw.routine.rev) < ROUTINE_REV ? upgradeRoutine(routine) : routine,
+    routine: num(raw.routine.rev) < 2 ? upgradeRoutine(routine) : raw.routine.rev < ROUTINE_REV ? tuneRoutine(routine) : routine,
     sessions,
     active: raw.active ? cleanSession(raw.active, str(raw.active.id) || newId()) : null,
   };
